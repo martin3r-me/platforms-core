@@ -25,6 +25,12 @@
   {{-- UI Token & Utility CSS --}}
   <x-ui-styles />
 
+  {{-- Feature-Modus: Markier-Cursor, Composer/Schalter ausgenommen --}}
+  <style>
+    body.feature-mode, body.feature-mode * { cursor: crosshair !important; }
+    body.feature-mode [data-feature-ui], body.feature-mode [data-feature-ui] * { cursor: auto !important; }
+  </style>
+
   {{-- optional: eigenes JS / Livewire --}}
   @vite(['resources/css/app.css', 'resources/js/app.js'])
   @livewireStyles
@@ -107,6 +113,79 @@
           }).catch(() => { /* silent — UI bleibt intakt */ });
         },
       });
+
+      // ── Feature-Modus: Seite per Hover markieren und als Wunsch mitgeben ──
+      Alpine.store('feature', {
+        active: false,
+        hover: null, // { top, left, width, height, label }
+        toggle() { this.active ? this.stop() : this.start(); },
+        start() { this.active = true; document.body.classList.add('feature-mode'); },
+        stop() { this.active = false; this.hover = null; document.body.classList.remove('feature-mode'); },
+
+        // Lesbaren Selektor für ein Element bilden — bevorzugt stabile Anker.
+        selectorFor(el) {
+          if (!el || el === document.body) return 'body';
+          const key = el.closest('[wire\\:key]');
+          if (key && key.getAttribute('wire:key')) return '[wire:key="' + key.getAttribute('wire:key') + '"]';
+          if (el.id) return '#' + el.id;
+          const df = el.closest('[data-feature]');
+          if (df) return '[data-feature="' + df.getAttribute('data-feature') + '"]';
+          // Fallback: kurzer CSS-Pfad (max. 3 Ebenen)
+          const parts = [];
+          let node = el;
+          for (let i = 0; node && node.nodeType === 1 && i < 3; i++) {
+            let sel = node.tagName.toLowerCase();
+            const cls = (node.className && typeof node.className === 'string')
+              ? node.className.trim().split(/\s+/).filter(c => !c.startsWith('t-') && !c.includes('[')).slice(0, 2).join('.')
+              : '';
+            if (cls) sel += '.' + cls;
+            parts.unshift(sel);
+            node = node.parentElement;
+          }
+          return parts.join(' > ');
+        },
+
+        labelFor(el) {
+          const aria = el.getAttribute?.('aria-label');
+          if (aria) return aria.trim();
+          const heading = el.querySelector?.('h1,h2,h3,h4,legend,label,[class*="title"]');
+          if (heading && heading.textContent.trim()) return heading.textContent.trim().slice(0, 60);
+          return (el.tagName || 'Element').toLowerCase();
+        },
+
+        capture(el) {
+          if (!el) return;
+          const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+          window.Livewire && window.Livewire.dispatch('feature-marker', { marker: {
+            selector: this.selectorFor(el),
+            label: this.labelFor(el),
+            text,
+          }});
+        },
+      });
+
+      // Zeiger verfolgen + Klick abfangen, nur wenn der Modus an ist.
+      const inFeatureUI = (el) => !!(el && el.closest && el.closest('[data-feature-ui]'));
+      document.addEventListener('mousemove', (e) => {
+        const s = Alpine.store('feature');
+        if (!s.active) return;
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        if (!el || inFeatureUI(el)) { s.hover = null; return; }
+        const r = el.getBoundingClientRect();
+        s.hover = { top: r.top, left: r.left, width: r.width, height: r.height, label: s.labelFor(el) };
+      }, true);
+      document.addEventListener('click', (e) => {
+        const s = Alpine.store('feature');
+        if (!s.active) return;
+        if (inFeatureUI(e.target)) return; // Klicks im Composer/Schalter normal lassen
+        e.preventDefault(); e.stopPropagation();
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        s.capture(el);
+      }, true);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { const s = Alpine.store('feature'); if (s.active) s.stop(); }
+      });
+      window.addEventListener('feature-sent', () => Alpine.store('feature').stop());
     });
   </script>
   @endauth
@@ -151,6 +230,44 @@
     @endauth
   </div>
     
+  {{-- ── Feature-Modus: Overlay (Highlight + Banner) + schwebender Composer ── --}}
+  @auth
+    <template x-teleport="body">
+      <div x-data x-show="$store.feature.active" x-cloak>
+        {{-- Hover-Highlight (klick-transparent) --}}
+        <div class="fixed z-[90] pointer-events-none rounded transition-all duration-75 ease-out ring-2 ring-[color:var(--nx-accent,#6366f1)] bg-[color:var(--nx-accent,#6366f1)]/10"
+             x-show="$store.feature.hover"
+             :style="$store.feature.hover ? `top:${$store.feature.hover.top}px;left:${$store.feature.hover.left}px;width:${$store.feature.hover.width}px;height:${$store.feature.hover.height}px` : ''">
+          <span class="absolute -top-5 left-0 px-1.5 py-0.5 rounded bg-[color:var(--nx-accent,#6366f1)] text-white text-[10px] font-medium whitespace-nowrap" x-text="$store.feature.hover?.label"></span>
+        </div>
+
+        {{-- Banner oben --}}
+        <div data-feature-ui class="fixed top-2 left-1/2 -translate-x-1/2 z-[95] flex items-center gap-2 px-3 py-1.5 rounded-full bg-[color:var(--nx-accent,#6366f1)] text-white text-xs font-medium shadow-lg">
+          <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15 9 9m0 0 6-6m-6 6h12M9 9v12" /></svg>
+          Feature-Modus — Bereich anklicken, um ihn mitzugeben
+          <button type="button" @click="$store.feature.stop()" class="ml-1 hover:opacity-80" title="Beenden (Esc)">
+            <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        {{-- Schwebender Composer rechts unten --}}
+        <div data-feature-ui @feature-sent.window="$store.feature.stop()"
+             class="fixed bottom-4 right-4 z-[95] w-80 max-h-[70vh] flex flex-col rounded-xl border border-[color:var(--nx-line)] bg-[color:var(--nx-surface)] shadow-[var(--nx-shadow-pop)] overflow-hidden">
+          <div class="flex items-center justify-between px-3 py-2 border-b border-[color:var(--nx-line)]">
+            <span class="text-xs font-semibold text-[color:var(--nx-text)]">Feature</span>
+            <button type="button" @click="$store.feature.stop()" class="text-[color:var(--nx-muted)] hover:text-[color:var(--nx-text)]" title="Schließen">
+              <svg class="w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+            </button>
+          </div>
+          <div class="flex-1 min-h-0 flex flex-col"
+               style="--t-text:var(--nx-text);--t-text-muted:var(--nx-muted);--t-border:var(--nx-line);--t-accent:var(--nx-accent,#6366f1);--t-glass-surface:var(--nx-hover)">
+            <livewire:core.terminal.feature-request :floating="true" lazy wire:key="feature-floating" />
+          </div>
+        </div>
+      </div>
+    </template>
+  @endauth
+
   {{-- Presenter-Overlay: Echtzeit-Kommentare (Demo/Screencast), per Cache-Poll --}}
   @auth
       @livewire('core.presenter-overlay')

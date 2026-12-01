@@ -52,13 +52,55 @@ class FeatureRequest extends Component
     /** Formular eingeklappt lassen, solange es Verlauf gibt — Liste ist die Startansicht. */
     public bool $composing = false;
 
-    public function mount(): void
+    /** Im Feature-Modus per Hover markierte Seitenbereiche. @var array<int, array{selector:string,label:string,text:string}> */
+    public array $markers = [];
+    /** Global in der Shell gerendert (Feature-Modus) statt als Kontext-Panel-Reiter. */
+    public bool $floating = false;
+
+    public function mount(bool $floating = false): void
     {
+        $this->floating = $floating;
         $this->devAvailable = class_exists(self::SERVICE);
+
+        // Global (Feature-Modus) ohne Panel-Props: aktuellen Seitenkontext übernehmen,
+        // damit der Wunsch den Datensatz trotzdem mitführt.
+        if ($this->contextType === null) {
+            $payload = app(\Platform\Core\Support\PageContextState::class)->payload;
+            if (!empty($payload['model']) && !empty($payload['modelId'])) {
+                $this->contextType = $payload['model'];
+                $this->contextId = (int) $payload['modelId'];
+                $this->contextSubject = $payload['subject'] ?? null;
+                $this->contextUrl = $payload['url'] ?? null;
+                $this->contextSource = $payload['source'] ?? null;
+            }
+        }
 
         if ($this->devAvailable) {
             $this->loadPackages();
         }
+    }
+
+    /** Vom Overlay: einen markierten Seitenbereich aufnehmen (Feature-Modus). */
+    #[\Livewire\Attributes\On('feature-marker')]
+    public function addMarker(array $marker = []): void
+    {
+        $selector = trim((string) ($marker['selector'] ?? ''));
+        if ($selector === '') {
+            return;
+        }
+
+        $this->markers[] = [
+            'selector' => \Illuminate\Support\Str::limit($selector, 300, ''),
+            'label' => \Illuminate\Support\Str::limit((string) ($marker['label'] ?? $selector), 80, ''),
+            'text' => \Illuminate\Support\Str::limit((string) ($marker['text'] ?? ''), 160, ''),
+        ];
+        $this->composing = true;
+    }
+
+    public function removeMarker(int $index): void
+    {
+        unset($this->markers[$index]);
+        $this->markers = array_values($this->markers);
     }
 
     protected function loadPackages(): void
@@ -209,6 +251,14 @@ class FeatureRequest extends Component
             }
         }
 
+        // Markierte Bereiche — genau die Stellen auf der Seite, die gemeint sind
+        if ($this->markers !== []) {
+            $extra['regions'] = array_map(
+                fn ($m) => trim($m['label'] . ($m['text'] ? ' — „' . $m['text'] . '"' : '') . ' [' . $m['selector'] . ']'),
+                $this->markers,
+            );
+        }
+
         $service->create($package, [
             'title' => $this->title,
             'description' => $this->description,
@@ -220,13 +270,15 @@ class FeatureRequest extends Component
             'extra' => $extra,
         ]);
 
-        $this->reset(['title', 'description']);
+        $this->reset(['title', 'description', 'markers']);
         $this->priority = 'normal';
 
         // Rücklauf auffrischen und zurück in die Liste — der neue Wunsch steht sofort oben.
         $this->loadRecent();
         $this->composing = false;
 
+        // Overlay-Marker im Client leeren und Feature-Modus schließen
+        $this->dispatch('feature-sent');
         $this->dispatch('notify', ['type' => 'success', 'message' => self::TYPES[$this->type] . ' gesendet.']);
     }
 

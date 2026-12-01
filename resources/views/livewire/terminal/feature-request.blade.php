@@ -129,6 +129,29 @@
           </div>
         @endif
 
+        {{-- ── Markierte Bereiche (Feature-Modus) ── --}}
+        @if($markers !== [])
+          <div>
+            <h4 class="text-xs font-semibold text-[var(--t-text)] mb-2 flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 text-[var(--t-accent)]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15 9 9m0 0 6-6m-6 6h12M9 9v12" /></svg>
+              Markierte Bereiche <span class="text-[10px] font-normal text-[var(--t-text-muted)]">({{ count($markers) }})</span>
+            </h4>
+            <div class="space-y-1.5">
+              @foreach($markers as $i => $m)
+                <div class="flex items-start gap-1.5 rounded-md border border-[var(--t-accent)]/30 bg-[var(--t-accent)]/[0.06] px-2 py-1.5">
+                  <span class="min-w-0 flex-1 text-[11px] text-[var(--t-text)]">
+                    {{ $m['label'] }}
+                    @if($m['text'])<span class="block truncate text-[10px] text-[var(--t-text-muted)]">„{{ $m['text'] }}"</span>@endif
+                  </span>
+                  <button type="button" wire:click="removeMarker({{ $i }})" class="flex-shrink-0 text-[var(--t-text-muted)] hover:text-red-400 transition" title="Entfernen">
+                    <svg class="w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+                  </button>
+                </div>
+              @endforeach
+            </div>
+          </div>
+        @endif
+
         {{-- ── Title ── --}}
         <div>
           <h4 class="text-xs font-semibold text-[var(--t-text)] mb-2">Titel</h4>
