@@ -64,6 +64,43 @@
           </div>
         @endif
 
+        {{-- ── Verlauf / Rücklauf ── --}}
+        @if(!$composing)
+          @php($stateStyles = ['inbox' => 'text-[var(--t-text-muted)] bg-white/[0.04]', 'building' => 'text-amber-300 bg-amber-400/15', 'waiting' => 'text-sky-300 bg-sky-400/15', 'done' => 'text-emerald-300 bg-emerald-400/15'])
+          @php($typeLabels = \Platform\Core\Livewire\Terminal\FeatureRequest::TYPES)
+          <div class="space-y-2">
+            @forelse($recent as $r)
+              <div class="rounded-md border border-[var(--t-border)]/30 bg-[var(--t-glass-surface)] px-2.5 py-2">
+                <div class="flex items-center gap-1.5">
+                  @if($r['type'] ?? null)
+                    <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--t-text-muted)]">{{ $typeLabels[$r['type']] ?? $r['type'] }}</span>
+                  @endif
+                  <span class="text-[11px] text-[var(--t-text)] font-medium truncate flex-1 min-w-0">{{ $r['title'] }}</span>
+                  <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-full flex-shrink-0 {{ $stateStyles[$r['state']] ?? $stateStyles['inbox'] }}">{{ $r['state_label'] }}</span>
+                </div>
+                @if(($r['state'] === 'done') && !empty($r['agent_summary']))
+                  <p class="mt-1 text-[10px] text-[var(--t-text-muted)] line-clamp-2">{{ $r['agent_summary'] }}</p>
+                @elseif(($r['state'] === 'building') && !empty($r['agent_branch']))
+                  <p class="mt-1 text-[10px] text-[var(--t-text-muted)] font-mono truncate">{{ $r['agent_branch'] }}</p>
+                @endif
+              </div>
+            @empty
+              <p class="text-[11px] text-[var(--t-text-muted)] text-center py-6">Noch keine Wünsche für dieses Package.</p>
+            @endforelse
+          </div>
+          <button type="button" wire:click="startComposing"
+                  class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-[11px] font-medium border border-dashed border-[var(--t-border)]/50 text-[var(--t-text-muted)] hover:text-[var(--t-text)] hover:bg-white/[0.04] transition">
+            <svg class="w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+            Neuer Wunsch
+          </button>
+        @else
+
+        <button type="button" wire:click="cancelComposing"
+                class="flex items-center gap-1 text-[11px] text-[var(--t-text-muted)] hover:text-[var(--t-text)] transition">
+          <svg class="w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
+          Verlauf
+        </button>
+
         {{-- ── Type ── --}}
         <div>
           <h4 class="text-xs font-semibold text-[var(--t-text)] mb-2">Art</h4>
@@ -148,6 +185,7 @@
             <span wire:loading wire:target="submit">Senden…</span>
           </button>
         </div>
+        @endif {{-- composing --}}
 
       @endif
 

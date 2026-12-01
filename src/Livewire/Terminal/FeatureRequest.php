@@ -47,6 +47,11 @@ class FeatureRequest extends Component
     public ?string $moduleKey = null;
     public bool $devAvailable = true;
 
+    /** Rücklauf: die letzten Wünsche des Packages mit Status. @var array<int, array<string, mixed>> */
+    public array $recent = [];
+    /** Formular eingeklappt lassen, solange es Verlauf gibt — Liste ist die Startansicht. */
+    public bool $composing = false;
+
     public function mount(): void
     {
         $this->devAvailable = class_exists(self::SERVICE);
@@ -82,6 +87,39 @@ class FeatureRequest extends Component
         } elseif (count($this->packageOptions) === 1) {
             $this->packageId = $this->packageOptions[0]['id'];
         }
+
+        $this->loadRecent();
+    }
+
+    /** Verlauf des aktuellen Packages laden; leer → direkt ins Formular. */
+    protected function loadRecent(): void
+    {
+        $this->recent = [];
+
+        if (!$this->devAvailable || !$this->packageId) {
+            $this->composing = true;
+
+            return;
+        }
+
+        $service = app(self::SERVICE);
+        $package = $service->packagesForTeam($this->teamId())->firstWhere('id', $this->packageId);
+        $this->recent = $package ? $service->recentForPackage($package) : [];
+
+        // Ohne Verlauf gleich das Formular zeigen — sonst ist der Reiter leer.
+        $this->composing = $this->recent === [];
+    }
+
+    public function startComposing(): void
+    {
+        $this->composing = true;
+    }
+
+    public function cancelComposing(): void
+    {
+        $this->composing = false;
+        $this->reset(['title', 'description']);
+        $this->priority = 'normal';
     }
 
     /**
@@ -104,6 +142,7 @@ class FeatureRequest extends Component
 
         if ($package) {
             $service->mapModule($package, $this->moduleKey);
+            $this->loadRecent();
             $this->dispatch('notify', [
                 'type' => 'success',
                 'message' => "Modul „{$this->moduleKey}“ → {$package->name} gemerkt.",
@@ -183,6 +222,10 @@ class FeatureRequest extends Component
 
         $this->reset(['title', 'description']);
         $this->priority = 'normal';
+
+        // Rücklauf auffrischen und zurück in die Liste — der neue Wunsch steht sofort oben.
+        $this->loadRecent();
+        $this->composing = false;
 
         $this->dispatch('notify', ['type' => 'success', 'message' => self::TYPES[$this->type] . ' gesendet.']);
     }
