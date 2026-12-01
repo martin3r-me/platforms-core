@@ -21,9 +21,22 @@ class FeatureRequest extends Component
 
     private const SERVICE = \Platform\Dev\Services\DevFeatureRequestService::class;
 
+    /** Art des Wunsches — steuert Label am DevIssue und die Tonalität im Panel. */
+    public const TYPES = [
+        'bug' => 'Bug',
+        'change' => 'Änderung',
+        'ui' => 'UI',
+        'idea' => 'Idee',
+    ];
+
+    public string $type = 'change';
     public string $title = '';
     public string $description = '';
     public string $priority = 'normal';
+
+    /** Explizite Seiten-Identität — client-seitig gesetzt, greift auch ohne Datensatz-Kontext. */
+    public string $pagePath = '';
+    public string $pageTitle = '';
     public ?int $packageId = null;
     public bool $attachContext = true;
 
@@ -114,6 +127,7 @@ class FeatureRequest extends Component
         }
 
         $this->validate([
+            'type' => 'required|in:' . implode(',', array_keys(self::TYPES)),
             'title' => 'required|string|max:300',
             'description' => 'nullable|string|max:10000',
             'priority' => 'required|in:low,normal,high',
@@ -135,8 +149,17 @@ class FeatureRequest extends Component
         $extra = [];
         $url = null;
 
+        // Explizite Seite — welcher Bildschirm ist gemeint (auch ohne Datensatz)
+        if ($this->pageTitle !== '') {
+            $extra['page_title'] = $this->pageTitle;
+        }
+        if ($this->pagePath !== '') {
+            $extra['page_path'] = $this->pagePath;
+            $url = $url ?? $this->pagePath;
+        }
+
         if ($this->attachContext && $this->hasContext()) {
-            $url = $this->contextUrl;
+            $url = $this->contextUrl ?? $url;
             $extra['context_type'] = $this->contextType;
             $extra['context_id'] = $this->contextId;
             if ($this->contextSubject) {
@@ -153,7 +176,7 @@ class FeatureRequest extends Component
             'priority' => $this->priority,
             'created_by_user_id' => auth()->id(),
             'submitted_by' => auth()->user()?->name,
-            'labels' => array_values(array_filter([$this->moduleKey])),
+            'labels' => array_values(array_filter([$this->type, $this->moduleKey])),
             'url' => $url,
             'extra' => $extra,
         ]);
@@ -161,7 +184,7 @@ class FeatureRequest extends Component
         $this->reset(['title', 'description']);
         $this->priority = 'normal';
 
-        $this->dispatch('notify', ['type' => 'success', 'message' => 'Feature Request gesendet.']);
+        $this->dispatch('notify', ['type' => 'success', 'message' => self::TYPES[$this->type] . ' gesendet.']);
     }
 
     public function render()
