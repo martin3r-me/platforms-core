@@ -1285,6 +1285,13 @@ class CoreServiceProvider extends ServiceProvider
             );
         }
 
+        // Feature-Wunsch ans Package des aktuellen Moduls — nur mit installiertem dev-Modul
+        if (class_exists(\Platform\Dev\Services\DevFeatureRequestService::class)) {
+            \Platform\Core\Terminal\TerminalAppRegistry::register(new \Platform\Core\Terminal\Apps\ContextApp(
+                'feature-request', 'Feature', 'light-bulb', 90, 'core.terminal.feature-request'
+            ));
+        }
+
         if (env('TERMINAL_DEMO_APP', false)) {
             \Platform\Core\Terminal\TerminalAppRegistry::register(
                 new \Platform\Core\Terminal\Apps\DemoTerminalApp()

@@ -140,6 +140,7 @@ trait HasPageContext
             'extrafields' => isset($traits['Platform\Core\Traits\HasExtraFields']),
             'entities' => isset($traits['Platform\Core\Models\Concerns\HasEntityLinks']),
             'links' => true, // Verknüpfungen (organization) — Seiten schalten per apps ['links' => false] ab
+            'feature-request' => true, // Feature-Wunsch ans Modul-Package (dev) — mit dem Datensatz als Kontext
         ];
     }
 
