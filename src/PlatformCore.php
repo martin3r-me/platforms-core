@@ -73,6 +73,17 @@ class PlatformCore
             throw new \InvalidArgumentException('Module key is required.');
         }
 
+        // --- Reifegrad: zwingend deklariert, im Core angemeldet ---
+        // Fehlt/ungültig → 'undeclared' + Hinweis (noch kein harter Zwang, bis
+        // alle Module umgestellt sind). frozen = hartes „kein Agent fasst es an".
+        $maturityRaw = is_string($moduleConfig['maturity'] ?? null) ? $moduleConfig['maturity'] : null;
+        $maturity = \Platform\Core\Modules\ModuleMaturity::fromName($maturityRaw);
+        if ($maturity === \Platform\Core\Modules\ModuleMaturity::Undeclared) {
+            logger()->warning("Modul '{$key}' deklariert keinen gültigen Reifegrad (maturity).", ['given' => $maturityRaw]);
+        }
+        $moduleConfig['maturity'] = $maturity->value;
+        $moduleConfig['frozen'] = (bool) ($moduleConfig['frozen'] ?? false);
+
         // Basis-Domain aus APP_URL
         $baseUrl = config('app.url');
         $parsed = parse_url($baseUrl);
@@ -152,6 +163,18 @@ class PlatformCore
     public static function getModule(string $key): ?array
     {
         return ModuleRegistry::get($key);
+    }
+
+    /** Deklarierter Reifegrad eines Moduls (typisiert). Unbekannt → Undeclared. */
+    public static function moduleMaturity(string $key): \Platform\Core\Modules\ModuleMaturity
+    {
+        return \Platform\Core\Modules\ModuleMaturity::fromName(ModuleRegistry::get($key)['maturity'] ?? null);
+    }
+
+    /** Ist das Modul hart gesperrt (kein Agent fasst es an)? */
+    public static function moduleFrozen(string $key): bool
+    {
+        return (bool) (ModuleRegistry::get($key)['frozen'] ?? false);
     }
 
     public static function getModules(): array
