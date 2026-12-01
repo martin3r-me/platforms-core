@@ -90,6 +90,7 @@ class FeatureRequest extends Component
         }
 
         $this->markers[] = [
+            'markId' => \Illuminate\Support\Str::limit((string) ($marker['markId'] ?? ''), 40, ''),
             'selector' => \Illuminate\Support\Str::limit($selector, 300, ''),
             'label' => \Illuminate\Support\Str::limit((string) ($marker['label'] ?? $selector), 80, ''),
             'text' => \Illuminate\Support\Str::limit((string) ($marker['text'] ?? ''), 160, ''),
@@ -99,8 +100,14 @@ class FeatureRequest extends Component
 
     public function removeMarker(int $index): void
     {
+        $markId = $this->markers[$index]['markId'] ?? null;
         unset($this->markers[$index]);
         $this->markers = array_values($this->markers);
+
+        // Umrahmung des Elements auf der Seite wieder entfernen
+        if ($markId) {
+            $this->dispatch('feature-unmark', id: $markId);
+        }
     }
 
     protected function loadPackages(): void

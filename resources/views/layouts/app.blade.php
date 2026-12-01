@@ -29,6 +29,8 @@
   <style>
     body.feature-mode, body.feature-mode * { cursor: crosshair !important; }
     body.feature-mode [data-feature-ui], body.feature-mode [data-feature-ui] * { cursor: auto !important; }
+    /* Markierte Bereiche bleiben umrahmt, bis gesendet oder entfernt */
+    [data-feature-mark] { outline: 2px solid var(--nx-accent, #6366f1) !important; outline-offset: 2px; border-radius: 3px; }
   </style>
 
   {{-- optional: eigenes JS / Livewire --}}
@@ -115,12 +117,14 @@
       });
 
       // ── Feature-Modus: Seite per Hover markieren und als Wunsch mitgeben ──
+      const clearFeatureMarks = () => document.querySelectorAll('[data-feature-mark]').forEach(e => e.removeAttribute('data-feature-mark'));
       Alpine.store('feature', {
         active: false,
         hover: null, // { top, left, width, height, label }
+        _seq: 0,
         toggle() { this.active ? this.stop() : this.start(); },
         start() { this.active = true; document.body.classList.add('feature-mode'); },
-        stop() { this.active = false; this.hover = null; document.body.classList.remove('feature-mode'); },
+        stop() { this.active = false; this.hover = null; document.body.classList.remove('feature-mode'); clearFeatureMarks(); },
 
         // Lesbaren Selektor für ein Element bilden — bevorzugt stabile Anker.
         selectorFor(el) {
@@ -145,18 +149,33 @@
           return parts.join(' > ');
         },
 
+        // Sprechende deutsche Rollenbezeichnung statt Tag-Name.
+        roleFor(el) {
+          if (!el) return 'Element';
+          if (el.getAttribute?.('role') === 'button') return 'Schaltfläche';
+          const map = {
+            h1: 'Überschrift', h2: 'Überschrift', h3: 'Überschrift', h4: 'Überschrift', h5: 'Überschrift', h6: 'Überschrift',
+            a: 'Link', button: 'Schaltfläche', img: 'Bild', svg: 'Icon',
+            input: 'Eingabefeld', textarea: 'Textfeld', select: 'Auswahl',
+            nav: 'Navigation', table: 'Tabelle', ul: 'Liste', ol: 'Liste', li: 'Listenpunkt',
+            form: 'Formular', label: 'Beschriftung', p: 'Absatz',
+          };
+          return map[el.tagName.toLowerCase()] || (el.closest('[wire\\:key]') ? 'Bereich' : 'Element');
+        },
+
         labelFor(el) {
           const aria = el.getAttribute?.('aria-label');
-          if (aria) return aria.trim();
-          const heading = el.querySelector?.('h1,h2,h3,h4,legend,label,[class*="title"]');
-          if (heading && heading.textContent.trim()) return heading.textContent.trim().slice(0, 60);
-          return (el.tagName || 'Element').toLowerCase();
+          if (aria) return aria.trim().slice(0, 60);
+          return this.roleFor(el);
         },
 
         capture(el) {
           if (!el) return;
+          const id = 'fm' + (++this._seq);
+          el.setAttribute('data-feature-mark', id); // bleibt umrahmt, bis gesendet/entfernt
           const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
           window.Livewire && window.Livewire.dispatch('feature-marker', { marker: {
+            markId: id,
             selector: this.selectorFor(el),
             label: this.labelFor(el),
             text,
@@ -185,7 +204,13 @@
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { const s = Alpine.store('feature'); if (s.active) s.stop(); }
       });
+      // Gesendet: Modus schließen und alle Umrahmungen weg. stop() räumt die Marks mit auf.
       window.addEventListener('feature-sent', () => Alpine.store('feature').stop());
+      // Einzelnen Marker entfernt: nur dessen Umrahmung lösen.
+      window.addEventListener('feature-unmark', (e) => {
+        const id = e.detail?.id ?? (Array.isArray(e.detail) ? e.detail[0]?.id : undefined);
+        if (id) document.querySelector('[data-feature-mark="' + id + '"]')?.removeAttribute('data-feature-mark');
+      });
     });
   </script>
   @endauth
@@ -232,6 +257,8 @@
     
   {{-- ── Feature-Modus: Overlay (Highlight + Banner) + schwebender Composer ── --}}
   @auth
+    {{-- x-data-Wrapper: ohne Alpine-Scope initialisiert Alpine das Teleport-Template nicht --}}
+    <div x-data>
     <template x-teleport="body">
       <div x-data x-show="$store.feature.active" x-cloak>
         {{-- Hover-Highlight (klick-transparent) --}}
@@ -266,6 +293,7 @@
         </div>
       </div>
     </template>
+    </div>
   @endauth
 
   {{-- Presenter-Overlay: Echtzeit-Kommentare (Demo/Screencast), per Cache-Poll --}}
