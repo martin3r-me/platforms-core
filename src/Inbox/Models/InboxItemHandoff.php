@@ -31,6 +31,7 @@ class InboxItemHandoff extends Model
     public const KIND_PLANNER_TASK = 'planner_task';
     public const KIND_HELPDESK_TICKET = 'helpdesk_ticket';
     public const KIND_CRM_CONTACT_NOTE = 'crm_contact_note';
+    public const KIND_GATHERING_MEETING = 'gathering_meeting';
 
     public function item(): BelongsTo
     {

@@ -398,6 +398,9 @@ class CoreServiceProvider extends ServiceProvider
         // ItemHandoff (Naht): aus einem Item eine Aufgabe/ein Ticket machen. Default
         // = kein Ziel; das inbox-Modul bindet die echte Impl (Planner/Helpdesk).
         $this->app->bindIf(\Platform\Core\Inbox\Contracts\ItemHandoff::class, \Platform\Core\Inbox\Support\NullItemHandoff::class);
+        // MeetingFromItem (Naht): aus einem Termin-Item ein Meeting machen. Default
+        // = nicht verfügbar; gathering bindet die echte Impl (host-loses Meeting).
+        $this->app->bindIf(\Platform\Core\Inbox\Contracts\MeetingFromItem::class, \Platform\Core\Inbox\Support\NullMeetingFromItem::class);
         // ItemLinking (Naht): manuelle Zuordnung (Aufnahme→Termin). Default No-op;
         // das inbox-Modul bindet die echte Impl (Correlator + Kontext-Kaskade).
         $this->app->bindIf(\Platform\Core\Inbox\Contracts\ItemLinking::class, \Platform\Core\Inbox\Support\NullItemLinking::class);
