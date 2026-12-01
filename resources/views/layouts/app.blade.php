@@ -169,6 +169,22 @@
           return this.roleFor(el);
         },
 
+        // Kontext-Pfad aus Eltern-Überschriften/aria-Labels — hilft dem Entwickler, die Stelle zu finden.
+        breadcrumbFor(el) {
+          const parts = [];
+          let node = el.parentElement, hops = 0;
+          while (node && node !== document.body && hops < 8 && parts.length < 3) {
+            let label = node.getAttribute?.('aria-label')?.trim();
+            if (!label) {
+              const h = node.querySelector(':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > header, :scope > legend');
+              if (h) label = h.textContent.replace(/\s+/g, ' ').trim();
+            }
+            if (label && label.length <= 40 && !parts.includes(label)) parts.unshift(label);
+            node = node.parentElement; hops++;
+          }
+          return parts.join(' › ');
+        },
+
         capture(el) {
           if (!el) return;
           const id = 'fm' + (++this._seq);
@@ -178,6 +194,7 @@
             markId: id,
             selector: this.selectorFor(el),
             label: this.labelFor(el),
+            path: this.breadcrumbFor(el),
             text,
           }});
         },
@@ -287,7 +304,7 @@
             </button>
           </div>
           <div class="flex-1 min-h-0 flex flex-col"
-               style="--t-text:var(--nx-text);--t-text-muted:var(--nx-muted);--t-border:var(--nx-line);--t-accent:var(--nx-accent,#6366f1);--t-glass-surface:var(--nx-hover)">
+               style="--t-text:var(--nx-text);--t-text-muted:var(--nx-muted);--t-border:var(--nx-line);--t-accent:var(--nx-accent,#6366f1);--t-glass-surface:var(--nx-hover);--t-surface:var(--nx-surface)">
             <livewire:core.terminal.feature-request :floating="true" lazy wire:key="feature-floating" />
           </div>
         </div>

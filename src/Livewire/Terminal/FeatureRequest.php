@@ -93,6 +93,7 @@ class FeatureRequest extends Component
             'markId' => \Illuminate\Support\Str::limit((string) ($marker['markId'] ?? ''), 40, ''),
             'selector' => \Illuminate\Support\Str::limit($selector, 300, ''),
             'label' => \Illuminate\Support\Str::limit((string) ($marker['label'] ?? $selector), 80, ''),
+            'path' => \Illuminate\Support\Str::limit((string) ($marker['path'] ?? ''), 160, ''),
             'text' => \Illuminate\Support\Str::limit((string) ($marker['text'] ?? ''), 160, ''),
         ];
         $this->composing = true;
@@ -258,10 +259,16 @@ class FeatureRequest extends Component
             }
         }
 
-        // Markierte Bereiche — genau die Stellen auf der Seite, die gemeint sind
+        // Markierte Bereiche — genau die Stellen auf der Seite, die gemeint sind.
+        // Pfad + Rolle + sichtbarer Text + Selektor machen die Stelle für den Entwickler auffindbar.
         if ($this->markers !== []) {
             $extra['regions'] = array_map(
-                fn ($m) => trim($m['label'] . ($m['text'] ? ' — „' . $m['text'] . '"' : '') . ' [' . $m['selector'] . ']'),
+                fn ($m) => trim(
+                    ($m['path'] ? $m['path'] . ' › ' : '')
+                    . $m['label']
+                    . ($m['text'] ? ' — „' . $m['text'] . '"' : '')
+                    . ' [' . $m['selector'] . ']'
+                ),
                 $this->markers,
             );
         }
