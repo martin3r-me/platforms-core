@@ -1,6 +1,7 @@
 <?php
 
 use Platform\Core\Http\Controllers\DynamicClientRegistrationController;
+use Platform\Core\Http\Middleware\McpWwwAuthenticate;
 use Platform\Core\Mcp\Servers\DefaultMcpServer;
 use Platform\Core\Mcp\Servers\DiscoveryMcpServer;
 use Laravel\Mcp\Facades\Mcp;
@@ -19,18 +20,18 @@ use Illuminate\Support\Facades\Route;
 // MCP SSE Endpoint - Discovery-basierter Server (empfohlen für Claude.ai)
 // Lädt initial nur 5 Discovery-Tools, weitere Tools werden dynamisch nachgeladen
 Mcp::web('sse', DiscoveryMcpServer::class)
-    ->middleware('auth:api')
+    ->middleware([McpWwwAuthenticate::class, 'auth:api'])
     ->name('mcp.sse');
 
 // Streamable HTTP Endpoint - gleicher Server unter /mcp (für Open WebUI, etc.)
 // Open WebUI erwartet POST /mcp als Streamable HTTP Transport
 Mcp::web('/', DiscoveryMcpServer::class)
-    ->middleware('auth:api')
+    ->middleware([McpWwwAuthenticate::class, 'auth:api'])
     ->name('mcp.streamable');
 
 // Alternativer Endpoint mit allen Tools (für Clients die Discovery nicht unterstützen)
 Mcp::web('sse-full', DefaultMcpServer::class)
-    ->middleware('auth:api')
+    ->middleware([McpWwwAuthenticate::class, 'auth:api'])
     ->name('mcp.sse.full');
 
 // OAuth-Routes für Claude Desktop (benötigt Laravel Passport)
