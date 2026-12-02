@@ -36,39 +36,35 @@ Platform MCP Server. Bietet Zugriff auf alle registrierten Tools der Platform.
 
 **IMMER `core__context__GET` als allerersten Call ausführen**, bevor irgendein anderes Tool genutzt wird. Dieses Tool liefert den aktiven UI-Team-Kontext des Users und stellt sicher, dass alle folgenden Operationen im richtigen Team laufen. Ohne diesen initialen Call besteht das Risiko, dass Tools im falschen Team-Kontext ausgeführt werden.
 
-## Tool Discovery
+## Immer verfügbare Tools
 
-Dieser Server verwendet ein Discovery-System für skalierbare Tool-Verwaltung:
+Diese Tools sind von Anfang an aufrufbar — ohne Nachladen:
 
-1. **Initial verfügbare Tools:**
-   - `core__context__GET` - **IMMER ZUERST aufrufen!** Aktiver Team-Kontext
-   - `core__user__GET` - Wer bin ich? (User-Info)
-   - `core__teams__GET` - Welche Teams habe ich?
-   - `core__modules__GET` - Welche Module gibt es?
-   - `core__team__switch` - Team-Kontext wechseln (Session-basiert)
-   - `tools__GET` - Tool Discovery (WICHTIG!)
+- `core__context__GET` - Aktiver Team-Kontext (siehe PFLICHT oben)
+- `core__user__GET` - Wer bin ich? (User-Info)
+- `core__teams__GET` - Welche Teams habe ich?
+- `core__modules__GET` - Welche Module gibt es?
+- `core__team__switch` - Team-Kontext wechseln (Session-basiert)
+- `tool_registry__SEARCH` - Passende Tools finden (natürlichsprachliche Suche)
+- `execute` - Ein beliebiges Tool ausführen: `execute(tool="<name>", arguments={...})`
+- `tools__GET` - (optional) Alle Tools eines Moduls in die Session nachladen. Hinweis: Viele Clients übernehmen nachgeladene Tools nicht — in dem Fall stattdessen `execute` verwenden.
 
-2. **Weitere Tools aktivieren:**
-   Rufe `tools__GET(module="modulname")` auf, um die Tools eines Moduls zu aktivieren.
-   Beispiel: `tools__GET(module="planner")` aktiviert alle Planner-Tools.
+## Tools finden und ausführen
 
-3. **Workflow:**
-   - **Zuerst `core__context__GET` aufrufen** um den aktiven Team-Kontext zu erhalten
-   - Dann `core__modules__GET` aufrufen um verfügbare Module zu sehen
-   - Dann `tools__GET(module="...")` für benötigte Module
-   - Die Tools sind danach verfügbar und können verwendet werden
+1. `tool_registry__SEARCH(query="...")` liefert passende Tool-Namen.
+2. Details zu einem Tool (Parameter, Beispiele, häufige Folge-Tools):
+   `execute(tool="tool_registry.GET", arguments={"name": "<name>"})`
+3. Ausführen: `execute(tool="<name>", arguments={...})`.
+   Beispiel: `execute(tool="planner.projects.GET", arguments={"limit": 10})`
 
-## Tool Discovery
+Alternativ ganze Module aktivieren: `tools__GET(module="planner")` — nur sinnvoll, wenn dein Client nachgeladene Tools unterstützt; sonst führt `execute` jedes Tool direkt aus.
 
-Nutze `tool_registry.SEARCH(query="...")` um Tools zu finden, dann
-`tool_registry.GET(name="...")` für volle Details inkl. Beispiele und häufige Folge-Tools.
-Alternativ: `core__modules__GET` → `tools__GET(module="...")` zum Aktivieren ganzer Module.
+## Skills
 
-## Skill Discovery
+Wiederverwendbare Schritt-für-Schritt-Anleitungen (Markdown mit definierten Tool-Abhängigkeiten) — erreichbar über `execute`:
 
-Nutze `skill_registry.SEARCH(query="...")` um wiederverwendbare Skill-Anleitungen zu finden.
-Skills sind Markdown-Dateien mit Schritt-für-Schritt-Anleitungen und definierten Tool-Abhängigkeiten.
-`skill_registry.GET(code="...")` lädt die vollständige Anleitung inkl. Markdown-Body.
+- Suchen: `execute(tool="skill_registry.SEARCH", arguments={"query": "..."})`
+- Laden: `execute(tool="skill_registry.GET", arguments={"code": "..."})`
 
 MARKDOWN;
 

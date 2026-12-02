@@ -71,12 +71,26 @@ class ExecuteToolContract implements ToolContract
             $toolName = $arguments['tool'] ?? null;
             $toolArguments = $arguments['arguments'] ?? [];
 
-            // Handle case where arguments arrives as JSON string instead of object
+            // arguments kommt als Objekt ODER (von manchen Clients) als JSON-String.
+            // Objekt → direkt nutzen. Leerer String → keine Argumente. Nicht-leerer String
+            // → parsen; ungültiges JSON wird NICHT mehr still zu [] verschluckt (das führte
+            // dazu, dass ein Tool ohne die gemeinten Argumente lief), sondern klar abgelehnt.
             if (is_string($toolArguments)) {
-                $decoded = json_decode($toolArguments, true);
-                $toolArguments = (json_last_error() === JSON_ERROR_NONE && is_array($decoded))
-                    ? $decoded
-                    : [];
+                $trimmed = trim($toolArguments);
+                if ($trimmed === '') {
+                    $toolArguments = [];
+                } else {
+                    $decoded = json_decode($trimmed, true);
+                    if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+                        return ToolResult::failure(
+                            'Parameter "arguments" muss ein JSON-Objekt sein (oder gültiges JSON als String). ' .
+                            'Empfangen wurde ein nicht-parsebarer String. ' .
+                            'Beispiel: execute(tool="planner.projects.GET", arguments={"limit": 10})',
+                            'INVALID_PAYLOAD'
+                        );
+                    }
+                    $toolArguments = $decoded;
+                }
             }
 
             if (!is_string($toolName) || trim($toolName) === '') {
