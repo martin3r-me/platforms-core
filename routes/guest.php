@@ -22,11 +22,11 @@ Route::get('/.well-known/oauth-authorization-server', function () {
     ]);
 });
 
-Route::get('/.well-known/oauth-protected-resource', function () {
+Route::get('/.well-known/oauth-protected-resource/{path?}', function (?string $path = null) {
     $baseUrl = config('app.url');
 
     return response()->json([
-        'resource' => $baseUrl,
+        'resource' => $path ? $baseUrl . '/' . ltrim($path, '/') : $baseUrl,
         'authorization_servers' => [$baseUrl],
         'scopes_supported' => ['mcp:use'],
     ]);
