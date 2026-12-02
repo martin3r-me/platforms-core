@@ -61,9 +61,12 @@ class ToolSearchGoldenTest extends TestCase
             $this->tool('planner.projects.GET', 'Projekte auflisten (list projects).'),
             $this->tool('planner.projects.POST', 'Projekt anlegen (create a new project).'),
             $this->tool('planner.tasks.GET', 'Aufgaben auflisten (list tasks).'),
+            $this->tool('planner.tasks.POST', 'Aufgabe anlegen (create a new task).'),
             $this->tool('helpdesk.tickets.GET', 'Support-Tickets auflisten (list tickets).'),
             $this->tool('crm.contacts.GET', 'Kontakte auflisten (list contacts).'),
             $this->tool('integrations.slack.POST', 'Nachricht an Slack senden (send a slack message).'),
+            // Konkurrent im Secondary-Namespace: darf den Kern-Planner NICHT verdrängen.
+            $this->tool('integrations.easybill.project.POST', 'Projekt anlegen (create a project in easybill).'),
         ];
     }
 
@@ -85,18 +88,26 @@ class ToolSearchGoldenTest extends TestCase
     }
 
     /**
-     * Golden-Fälle, die der aktuelle (rein lexikalische) Scorer bereits erfüllt.
+     * Golden-Fälle: typische Anfrage → erwarteter Top-Treffer.
      *
      * @return array<string, array{0:string,1:string}>
      */
     public static function goldenCases(): array
     {
         return [
+            // Direkte lexikalische Treffer.
             'projects → planner.projects.GET' => ['projects', 'planner.projects.GET'],
             'tickets → helpdesk.tickets.GET'  => ['tickets', 'helpdesk.tickets.GET'],
             'contacts → crm.contacts.GET'     => ['contacts', 'crm.contacts.GET'],
             'slack → integrations.slack.POST' => ['slack', 'integrations.slack.POST'],
             'create project → planner.projects.POST' => ['create project', 'planner.projects.POST'],
+
+            // Slice 1 — Synonym-Expansion (DE→EN) + Verb→Kind-Hinweis.
+            'aufgabe anlegen → planner.tasks.POST' => ['aufgabe anlegen', 'planner.tasks.POST'],
+            // Slice 1 — Namespace-Gewicht: Kern-Planner vor integrations.*.
+            'projekt anlegen → planner.projects.POST' => ['projekt anlegen', 'planner.projects.POST'],
+            // Slice 1 — Synonym-„Rettung": ohne Synonym träfe „kunde" gar nichts.
+            'kunde → crm.contacts.GET' => ['kunde', 'crm.contacts.GET'],
         ];
     }
 
@@ -121,23 +132,27 @@ class ToolSearchGoldenTest extends TestCase
         $results = $this->search('');
 
         $this->assertNotEmpty($results);
-        $this->assertCount(5, $results); // limit default
+        $this->assertCount(5, $results); // limit default (Fixture hat mehr als 5)
     }
 
-    /**
-     * SLICE 1 — Ziel-Fälle, die der heutige Scorer NOCH NICHT kann.
-     * Hier NICHT asserted (der Test bleibt grün). In Slice 1 wandern sie nach
-     * goldenCases(), sobald Namespace-Gewicht + Synonym-/Verb-Lexikon stehen:
-     *
-     *   'aufgabe anlegen' → planner.tasks.POST   (Synonym: Aufgabe→task, anlegen→POST)
-     *   'nachricht'       → (Kern vor integrations.* — Namespace-Gewicht)
-     *   'kunde'           → crm.contacts.GET      (Synonym: Kunde→contact)
-     *
-     * Dieser Kommentar ist bewusst Teil des Golden-Sets: er hält fest, woran
-     * Slice 1 gemessen wird.
-     */
-    public function test_slice1_targets_are_documented(): void
+    public function test_synonym_rescues_query_with_no_literal_match(): void
     {
-        $this->assertTrue(true); // Platzhalter; Ziel-Fälle siehe Doc-Block oben.
+        // „kunde" kommt in keinem Tool-Namen/Tag/Intent vor — ohne Synonym (→ contact)
+        // bliebe die Suche leer. Beweist die Synonym-Expansion.
+        $results = $this->search('kunde');
+
+        $this->assertNotEmpty($results, 'Synonym-Expansion fehlt: "kunde" findet nichts.');
+        $this->assertSame('crm.contacts.GET', $results[0]['name']);
+    }
+
+    public function test_core_namespace_wins_over_integrations_on_tie(): void
+    {
+        // Bei nahezu gleichem lexikalischen Treffer rankt der Kern-Planner vor
+        // integrations.* — integrations.easybill.project.POST darf NICHT Top sein.
+        $results = $this->search('projekt anlegen');
+
+        $this->assertNotEmpty($results);
+        $this->assertSame('planner.projects.POST', $results[0]['name']);
+        $this->assertNotSame('integrations.easybill.project.POST', $results[0]['name']);
     }
 }

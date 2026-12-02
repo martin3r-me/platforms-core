@@ -31,12 +31,14 @@ class ToolRegistryService
         // Permission-Filter
         $index = array_filter($index, fn(array $meta) => $this->permissionService->hasAccess($meta['name']));
 
-        // Scoring
-        $tokens = $this->tokenize($query);
+        // Scoring über den gemeinsamen Matcher (Synonyme, Kind-Bonus, Namespace-Gewicht)
+        $matcher = new ToolMatcher();
+        $analysis = $matcher->analyze($query);
+        $tokens = $analysis['tokens'];
         $scored = [];
 
         foreach ($index as $name => $meta) {
-            $score = $this->score($meta, $tokens);
+            $score = $this->score($matcher, $analysis, $meta);
 
             // Bei leerer Query ohne Tokens: alle zeigen (score 0)
             // Bei Query mit Tokens: nur Treffer mit score > 0
@@ -81,74 +83,35 @@ class ToolRegistryService
         return $result;
     }
 
-    // --- Tokenization & Scoring ---
+    // --- Scoring ---
 
     /**
-     * Tokenisiert eine Suchanfrage in Einzelwörter.
+     * Scored ein Tool-Metadata-Array über den gemeinsamen Matcher.
      *
-     * @return array<string> Lowercase-Tokens, min 2 Zeichen
-     */
-    private function tokenize(string $query): array
-    {
-        if (trim($query) === '') {
-            return [];
-        }
-
-        $words = preg_split('/\s+/u', mb_strtolower(trim($query)));
-
-        return array_values(array_filter($words, fn(string $w) => mb_strlen($w) >= 2));
-    }
-
-    /**
-     * Scored ein Metadata-Array gegen eine Token-Liste.
+     * Feld-Gewichte (unverändert zur bisherigen Lexik):
+     *   name exact +10 / contains +6, tag +8, intent +5, description +2
+     * Plus (Slice 1): Kind-Bonus bei Verb-Treffer, Namespace-Malus für integrations.*.
+     * Kind-/Namespace-Signale greifen nur bei vorhandenem Token-Treffer (Tie-Break,
+     * nie Match-Macher).
      *
-     * Pro Token:
-     *   name exact match  +10
-     *   name contains     +6
-     *   tag match         +8
-     *   intent contains   +5
-     *   description cont. +2
+     * @param array{kind_hint?: ?string, tokens: array<string>} $analysis
      */
-    private function score(array $meta, array $tokens): int
+    private function score(ToolMatcher $matcher, array $analysis, array $meta): int
     {
-        if (empty($tokens)) {
+        $base = $matcher->tokenScore($analysis['tokens'], [
+            ['text' => $meta['name'] ?? '', 'exact' => 10, 'contains' => 6],
+            ['values' => $meta['tags'] ?? [], 'contains' => 8],
+            ['text' => $meta['intent'] ?? '', 'contains' => 5],
+            ['text' => $meta['description'] ?? '', 'contains' => 2],
+        ]);
+
+        if ($base <= 0) {
             return 0;
         }
 
-        $score = 0;
-        $nameLower = mb_strtolower($meta['name'] ?? '');
-        $intentLower = mb_strtolower($meta['intent'] ?? '');
-        $descLower = mb_strtolower($meta['description'] ?? '');
-        $tagsLower = array_map('mb_strtolower', $meta['tags'] ?? []);
+        $base += $matcher->kindBonus($meta['kind'] ?? null, $analysis);
 
-        foreach ($tokens as $token) {
-            // Name-Match
-            if ($nameLower === $token) {
-                $score += 10;
-            } elseif (str_contains($nameLower, $token)) {
-                $score += 6;
-            }
-
-            // Tag-Match
-            foreach ($tagsLower as $tag) {
-                if (str_contains($tag, $token)) {
-                    $score += 8;
-                    break;
-                }
-            }
-
-            // Intent-Match
-            if (str_contains($intentLower, $token)) {
-                $score += 5;
-            }
-
-            // Description-Match
-            if (str_contains($descLower, $token)) {
-                $score += 2;
-            }
-        }
-
-        return $score;
+        return $matcher->applyNamespacePenalty($base, $meta['namespace'] ?? null);
     }
 
     // --- Filters ---

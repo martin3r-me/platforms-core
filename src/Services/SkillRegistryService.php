@@ -55,7 +55,8 @@ class SkillRegistryService
     {
         $index = $this->getMergedIndex($userId, $teamVaultId);
 
-        $tokens = $this->tokenize($query);
+        $matcher = new ToolMatcher();
+        $tokens = $matcher->analyze($query)['tokens'];
         $scored = [];
 
         foreach ($index as $code => $meta) {
@@ -63,7 +64,7 @@ class SkillRegistryService
                 continue;
             }
 
-            $score = $this->score($meta, $tokens);
+            $score = $this->score($matcher, $tokens, $meta);
 
             if (!empty($tokens) && $score <= 0) {
                 continue;
@@ -349,88 +350,26 @@ class SkillRegistryService
     }
 
     /**
-     * Tokenisiert eine Suchanfrage in Einzelwörter.
+     * Scored ein Skill-Metadata-Array über den gemeinsamen Matcher.
      *
-     * @return array<string> Lowercase-Tokens, min 2 Zeichen
-     */
-    private function tokenize(string $query): array
-    {
-        if (trim($query) === '') {
-            return [];
-        }
-
-        $words = preg_split('/\s+/u', mb_strtolower(trim($query)));
-
-        return array_values(array_filter($words, fn(string $w) => mb_strlen($w) >= 2));
-    }
-
-    /**
-     * Scored ein Metadata-Array gegen eine Token-Liste.
+     * Feld-Gewichte (unverändert):
+     *   code exact +10 / contains +6, trigger_phrase +8, name +5, intent +4,
+     *   tag +6, body_preview +1
+     * Die Synonym-Expansion kommt aus dem Matcher (analyze()), damit auch die
+     * Skill-Suche deutsche Anfragen gegen englische Trigger/Tags trifft.
      *
-     * Pro Token:
-     *   code exact match      +10
-     *   code contains         +6
-     *   trigger_phrase match  +8
-     *   name contains         +5
-     *   intent contains       +4
-     *   tag match             +6
-     *   body_preview contains +1
+     * @param array<string> $tokens
      */
-    private function score(array $meta, array $tokens): int
+    private function score(ToolMatcher $matcher, array $tokens, array $meta): int
     {
-        if (empty($tokens)) {
-            return 0;
-        }
-
-        $score = 0;
-        $codeLower = mb_strtolower($meta['code'] ?? '');
-        $nameLower = mb_strtolower($meta['name'] ?? '');
-        $intentLower = mb_strtolower($meta['intent'] ?? '');
-        $bodyPreviewLower = mb_strtolower($meta['body_preview'] ?? '');
-        $tagsLower = array_map('mb_strtolower', $meta['tags'] ?? []);
-        $triggerPhrasesLower = array_map('mb_strtolower', $meta['trigger_phrases'] ?? []);
-
-        foreach ($tokens as $token) {
-            // Code-Match
-            if ($codeLower === $token) {
-                $score += 10;
-            } elseif (str_contains($codeLower, $token)) {
-                $score += 6;
-            }
-
-            // Trigger-Phrase-Match
-            foreach ($triggerPhrasesLower as $phrase) {
-                if (str_contains($phrase, $token)) {
-                    $score += 8;
-                    break;
-                }
-            }
-
-            // Name-Match
-            if (str_contains($nameLower, $token)) {
-                $score += 5;
-            }
-
-            // Intent-Match
-            if (str_contains($intentLower, $token)) {
-                $score += 4;
-            }
-
-            // Tag-Match
-            foreach ($tagsLower as $tag) {
-                if (str_contains($tag, $token)) {
-                    $score += 6;
-                    break;
-                }
-            }
-
-            // Body-Preview-Match
-            if (str_contains($bodyPreviewLower, $token)) {
-                $score += 1;
-            }
-        }
-
-        return $score;
+        return $matcher->tokenScore($tokens, [
+            ['text' => $meta['code'] ?? '', 'exact' => 10, 'contains' => 6],
+            ['values' => $meta['trigger_phrases'] ?? [], 'contains' => 8],
+            ['text' => $meta['name'] ?? '', 'contains' => 5],
+            ['text' => $meta['intent'] ?? '', 'contains' => 4],
+            ['values' => $meta['tags'] ?? [], 'contains' => 6],
+            ['text' => $meta['body_preview'] ?? '', 'contains' => 1],
+        ]);
     }
 
     /**
