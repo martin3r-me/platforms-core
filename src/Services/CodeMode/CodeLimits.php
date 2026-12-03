@@ -11,8 +11,11 @@ namespace Platform\Core\Services\CodeMode;
  */
 final class CodeLimits
 {
-    public const DEFAULT_TIMEOUT_MS = 3000;
-    public const MAX_TIMEOUT_MS = 10000;
+    // Großzügig: der Sinn von Code Mode ist das Verketten MEHRERER Lese-Calls, und jeder
+    // office.call blockiert, während PHP das echte Tool ausführt (DB/Permission). Die
+    // Zeit ist also überwiegend legitime Plattform-Arbeit, nicht Script-Rechenzeit.
+    public const DEFAULT_TIMEOUT_MS = 10000;
+    public const MAX_TIMEOUT_MS = 30000;
     public const DEFAULT_MEMORY_BYTES = 67108864; // 64 MiB
     public const DEFAULT_MAX_CALLS = 50;
 

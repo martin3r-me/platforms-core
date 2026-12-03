@@ -76,15 +76,20 @@ function main() {
   }
 
   const source = String(runMsg.source ?? '');
-  const timeoutMs = (runMsg.limits && runMsg.limits.timeoutMs) || 3000;
   const t0 = Date.now();
 
   try {
     const ctx = vm.createContext({ office, console: consoleShim });
     // IIFE, damit das Script `return <wert>` nutzen kann; der Rückgabewert ist das
-    // Ergebnis von runInContext. vm.timeout fängt reine Rechenschleifen in JS.
+    // Ergebnis von runInContext.
+    //
+    // BEWUSST KEIN vm.timeout: es ist rein wall-clock-basiert und würde auch die
+    // legitime Wartezeit auf Host-Calls (office.* blockiert, während PHP das echte
+    // Tool ausführt) mitzählen → Mehr-Call-Scripts würden fälschlich abbrechen. Die
+    // harte Gesamtgrenze setzt die PHP-Seite (Wall-Clock-Deadline → Prozess-Kill),
+    // die Anzahl begrenzt das Call-Budget der Bridge.
     const wrapped = '(function(){"use strict";\n' + source + '\n})()';
-    const result = vm.runInContext(wrapped, ctx, { timeout: timeoutMs, filename: 'code-mode.js' });
+    const result = vm.runInContext(wrapped, ctx, { filename: 'code-mode.js' });
     send({ type: 'done', result: result === undefined ? null : result, durationMs: Date.now() - t0 });
   } catch (e) {
     send({ type: 'error', message: String(e && e.message ? e.message : e) });
