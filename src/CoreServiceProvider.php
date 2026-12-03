@@ -620,12 +620,14 @@ class CoreServiceProvider extends ServiceProvider
         $this->app->singleton(\Platform\Core\Tools\ToolRegistry::class);
         $this->app->singleton(\Platform\Core\Tools\ToolExecutor::class);
 
-        // Code Mode (#8): austauschbare JS-Runtime. Aktuell Stub (keine Runtime eingebettet);
-        // Austausch gegen ExtismCodeRuntime ist nur diese eine Binding-Zeile (sobald ext-ffi
-        // + libextism im Image liegen).
+        // Code Mode (#8): austauschbare JS-Runtime. Node-Sidecar (node vorhanden, kein FFI,
+        // keine native Lib — der kleinere Eingriff gegenüber Extism, das ffi.enable=1 in FPM
+        // + libextism via root gebraucht hätte). Fällt es auf einem Host aus (kein node /
+        // proc_open gesperrt), meldet der Sidecar CodeRuntimeUnavailable → `code` gibt einen
+        // sauberen Fehler, kein Crash. Austauschbar über diese eine Binding-Zeile.
         $this->app->bind(
             \Platform\Core\Services\CodeMode\CodeRuntimeInterface::class,
-            \Platform\Core\Services\CodeMode\StubCodeRuntime::class,
+            \Platform\Core\Services\CodeMode\NodeSidecarRuntime::class,
         );
 
         // Contact Resolution Registry (für CRM, HCM, etc.)
