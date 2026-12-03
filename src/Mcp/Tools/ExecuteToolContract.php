@@ -10,6 +10,8 @@ use Platform\Core\Events\ToolFailed;
 use Platform\Core\Tools\ToolRegistry;
 use Platform\Core\Tools\ToolMetadataResolver;
 use Platform\Core\Services\ToolPermissionService;
+use Platform\Core\Services\ToolDryRunService;
+use Platform\Core\Services\DryRunUnsupported;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -47,6 +49,14 @@ class ExecuteToolContract implements ToolContract
                     'type' => 'object',
                     'description' => 'Argumente für das Tool als JSON-Objekt. Siehe Tool-Schema via tools__GET.',
                 ],
+                'dry_run' => [
+                    'type' => 'boolean',
+                    'description' => 'Optional. true = Probelauf: zeigt, was passieren würde, ohne zu schreiben, und liefert ein approval_token zurück. Nur für Schreib-Tools sinnvoll.',
+                ],
+                'approval_token' => [
+                    'type' => 'string',
+                    'description' => 'Optional. Token aus einem vorherigen dry_run; führt denselben Aufruf (gleiches tool + gleiche arguments) jetzt wirklich aus.',
+                ],
             ],
             'required' => ['tool'],
             'additionalProperties' => false,
@@ -56,23 +66,35 @@ class ExecuteToolContract implements ToolContract
     public function execute(array $arguments, ToolContext $context): ToolResult
     {
         try {
-            $unknownKeys = array_diff(array_keys($arguments), ['tool', 'arguments']);
+            $unknownKeys = array_diff(array_keys($arguments), ['tool', 'arguments', 'dry_run', 'approval_token']);
             if (!empty($unknownKeys)) {
                 $hint = in_array('params', $unknownKeys, true)
                     ? ' Meintest du "arguments" statt "params"?'
                     : '';
                 return ToolResult::invalid(
                     'Unbekannte(r) Payload-Key(s): "' . implode('", "', $unknownKeys) . '". ' .
-                    'Erlaubt sind nur "tool" und "arguments".' . $hint,
+                    'Erlaubt sind nur "tool", "arguments", "dry_run" und "approval_token".' . $hint,
                     'INVALID_PAYLOAD',
                     field: implode(', ', $unknownKeys),
-                    expected: 'nur "tool" und "arguments"',
+                    expected: 'nur "tool", "arguments", "dry_run", "approval_token"',
                     example: 'execute(tool="planner.projects.GET", arguments={"limit": 10})',
                 );
             }
 
             $toolName = $arguments['tool'] ?? null;
             $toolArguments = $arguments['arguments'] ?? [];
+            $dryRun = (bool) ($arguments['dry_run'] ?? false);
+            $approvalToken = $arguments['approval_token'] ?? null;
+            if (!is_string($approvalToken) || $approvalToken === '') {
+                $approvalToken = null;
+            }
+            if ($dryRun && $approvalToken !== null) {
+                return ToolResult::invalid(
+                    '"dry_run" und "approval_token" schließen sich aus: erst dry_run (Probelauf), dann execute mit dem zurückgegebenen approval_token.',
+                    'INVALID_PAYLOAD',
+                    field: 'dry_run, approval_token',
+                );
+            }
 
             // arguments kommt als Objekt ODER (von manchen Clients) als JSON-String.
             // Objekt → direkt nutzen. Leerer String → keine Argumente. Nicht-leerer String
@@ -190,56 +212,55 @@ class ExecuteToolContract implements ToolContract
                 }
             }
 
-            // Tool ausführen
-            Log::info('[MCP Execute] Tool wird ausgeführt', [
-                'tool' => $toolName,
-                'arguments' => array_keys($toolArguments),
-            ]);
+            // --- dry_run / Freigabe-Token (Slice 5, #7) ---
+            $meta = $registry->getIndex()[$toolName] ?? [];
+            $isReadOnlyTool = !empty($meta['read_only']);
 
-            $start = microtime(true);
-            $memStart = memory_get_usage();
-            $traceId = bin2hex(random_bytes(8));
+            // Echte Ausführung per Freigabe-Token: Token muss zu Tool + Argumenten + User
+            // passen; wird dabei einmalig verbraucht.
+            if ($approvalToken !== null) {
+                $check = app(ToolDryRunService::class)->redeem($approvalToken, $toolName, $toolArguments, $context);
+                if (!$check['valid']) {
+                    return ToolResult::invalid(
+                        'Freigabe-Token ungültig: ' . $check['reason'],
+                        'APPROVAL_TOKEN_INVALID',
+                        field: 'approval_token',
+                    );
+                }
+                // gültig → echte Ausführung unten
+            } elseif ($dryRun) {
+                // Probelauf: zeigt, was passieren würde, ohne zu schreiben, und prägt ein Token.
+                // Read-only-Tools haben keine Nebenwirkung → einfach real ausführen (kein Token).
+                if ($isReadOnlyTool) {
+                    return $this->runReal($tool, $toolName, $toolArguments, $context, $registry);
+                }
 
-            $result = $tool->execute($toolArguments, $context);
+                try {
+                    $plan = app(ToolDryRunService::class)->preview($tool, $meta, $toolName, $toolArguments, $context);
+                } catch (DryRunUnsupported $e) {
+                    return ToolResult::invalid(
+                        "Für '{$toolName}' ist kein Probelauf möglich — es würde real schreiben und unterstützt dry_run nicht.",
+                        'DRY_RUN_UNSUPPORTED',
+                        field: 'dry_run',
+                    );
+                }
 
-            // Slice 3 (#6): team_id in jede Schreibantwort — macht transparent, in welchem
-            // Team der Schreibvorgang lief. recruiting/foodalchemist/hcm bleiben unberührt.
-            $result = $this->annotateWriteWithTeamId($result, $toolName, $registry, $context);
-
-            $duration = microtime(true) - $start;
-            $memUsage = memory_get_usage() - $memStart;
-
-            try {
-                $trackedResult = new ToolResult(
-                    success: $result->success,
-                    data: $result->data,
-                    error: $result->error,
-                    errorCode: $result->errorCode,
-                    metadata: array_merge($result->metadata, [
-                        'source' => 'mcp_execute',
-                        'token_estimate_input' => (int) (mb_strlen(json_encode($toolArguments)) / 4),
-                        'token_estimate_output' => (int) (mb_strlen(json_encode($result->data ?? [])) / 4),
-                    ]),
-                );
-
-                event(new ToolExecuted(
-                    toolName: $toolName,
-                    arguments: $toolArguments,
-                    context: $context,
-                    result: $trackedResult,
-                    duration: $duration,
-                    memoryUsage: $memUsage,
-                    traceId: $traceId,
-                ));
-            } catch (\Throwable $e) {
-                Log::warning('[MCP Execute] Event-Tracking fehlgeschlagen', ['error' => $e->getMessage()]);
+                return ToolResult::success([
+                    'dry_run' => true,
+                    'mode' => $plan['mode'],
+                    'preview' => $plan['preview'],
+                    'approval_token' => $plan['approval_token'],
+                    'expires_at' => $plan['expires_at'],
+                    'note' => 'Simuliert — nichts gespeichert. Zum echten Ausführen execute(tool, arguments, approval_token=…) mit demselben tool und denselben arguments aufrufen.',
+                ]);
             }
 
-            return $result;
+            // Echte Ausführung (normal oder per Token freigegeben).
+            return $this->runReal($tool, $toolName, $toolArguments, $context, $registry);
 
         } catch (\Throwable $e) {
-            $duration = isset($start) ? microtime(true) - $start : 0;
-            $memUsage = isset($memStart) ? memory_get_usage() - $memStart : 0;
+            $duration = 0;
+            $memUsage = 0;
 
             try {
                 event(new ToolFailed(
@@ -263,6 +284,60 @@ class ExecuteToolContract implements ToolContract
             ]);
             return ToolResult::failure('Fehler: ' . $e->getMessage(), 'EXECUTION_ERROR');
         }
+    }
+
+    /**
+     * Führt das Tool WIRKLICH aus (persistierend): team_id-Annotation (Slice 3),
+     * Tracking-Event, Rückgabe. Gemeinsamer Pfad für normalen execute und
+     * Token-freigegebene Ausführung (Slice 5).
+     */
+    private function runReal(ToolContract $tool, string $toolName, array $toolArguments, ToolContext $context, ToolRegistry $registry): ToolResult
+    {
+        Log::info('[MCP Execute] Tool wird ausgeführt', [
+            'tool' => $toolName,
+            'arguments' => array_keys($toolArguments),
+        ]);
+
+        $start = microtime(true);
+        $memStart = memory_get_usage();
+        $traceId = bin2hex(random_bytes(8));
+
+        $result = $tool->execute($toolArguments, $context);
+
+        // Slice 3 (#6): team_id in jede Schreibantwort — macht transparent, in welchem
+        // Team der Schreibvorgang lief.
+        $result = $this->annotateWriteWithTeamId($result, $toolName, $registry, $context);
+
+        $duration = microtime(true) - $start;
+        $memUsage = memory_get_usage() - $memStart;
+
+        try {
+            $trackedResult = new ToolResult(
+                success: $result->success,
+                data: $result->data,
+                error: $result->error,
+                errorCode: $result->errorCode,
+                metadata: array_merge($result->metadata, [
+                    'source' => 'mcp_execute',
+                    'token_estimate_input' => (int) (mb_strlen(json_encode($toolArguments)) / 4),
+                    'token_estimate_output' => (int) (mb_strlen(json_encode($result->data ?? [])) / 4),
+                ]),
+            );
+
+            event(new ToolExecuted(
+                toolName: $toolName,
+                arguments: $toolArguments,
+                context: $context,
+                result: $trackedResult,
+                duration: $duration,
+                memoryUsage: $memUsage,
+                traceId: $traceId,
+            ));
+        } catch (\Throwable $e) {
+            Log::warning('[MCP Execute] Event-Tracking fehlgeschlagen', ['error' => $e->getMessage()]);
+        }
+
+        return $result;
     }
 
     /**

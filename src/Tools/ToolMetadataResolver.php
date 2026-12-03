@@ -65,6 +65,7 @@ class ToolMetadataResolver
             'successor_name' => null,
             'cost_per_call_eur' => null,
             'output_schema' => null,
+            'dry_run' => null,
             'tags' => $tags,
             'required_params' => $requiredParams,
             'optional_params' => $optionalParams,
@@ -152,7 +153,10 @@ class ToolMetadataResolver
         // output_schema (#3): optionales JSON-Schema der Tool-AUSGABE. Default null;
         // ein Tool deklariert es via ToolMetadataContract::getMetadata(). Grundlage für
         // Code Mode (#8), das daraus TS-Typen ableitet.
-        $directKeys = ['kind', 'namespace', 'module', 'intent', 'tier', 'cost_class', 'read_only', 'deprecated', 'successor_name', 'cost_per_call_eur', 'output_schema'];
+        // dry_run (#7): 'transactional' = reiner DB-Schreiber, für Probelauf via
+        // Transaktion+Rollback geeignet. Default null = kein Probelauf (fail-closed),
+        // sofern das Tool nicht DryRunnable implementiert.
+        $directKeys = ['kind', 'namespace', 'module', 'intent', 'tier', 'cost_class', 'read_only', 'deprecated', 'successor_name', 'cost_per_call_eur', 'output_schema', 'dry_run'];
 
         foreach ($directKeys as $key) {
             if (array_key_exists($key, $explicit)) {
