@@ -329,6 +329,11 @@ class ToolRegistryService
         $result['successor_name'] = $meta['successor_name'] ?? null;
         $result['cost_per_call_eur'] = $meta['cost_per_call_eur'] ?? null;
 
+        // output_schema (#3): nur ausgeben, wenn das Tool es deklariert hat.
+        if (!empty($meta['output_schema'])) {
+            $result['output_schema'] = $meta['output_schema'];
+        }
+
         return $result;
     }
 }

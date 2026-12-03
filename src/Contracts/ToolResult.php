@@ -50,6 +50,36 @@ class ToolResult
     }
 
     /**
+     * Erfolgreiche LISTEN-Antwort in der einheitlichen Konvention (Slice 4, #3):
+     * { items: [...], count: <int>, next_offset: <int|null> }.
+     *
+     * Opt-in für NEUE List-Tools — bestehende Shapes ({projects,count}, {tools,count}, …)
+     * werden bewusst NICHT retrofittet (das bräche Konsumenten). Die Konventions-Keys
+     * (items/count/next_offset) gewinnen immer gegenüber $extra. next_offset = Start-Offset
+     * der nächsten Seite, oder null am Ende.
+     *
+     * @param array<int, mixed> $items    Die Elemente der aktuellen Seite.
+     * @param int|null           $count    Gesamt-/Seitenanzahl; null → count($items).
+     * @param int|null           $nextOffset Offset der Folgeseite; null = keine weitere Seite.
+     * @param array              $extra    Zusätzliche Top-Level-Keys (z. B. Summary/Facets).
+     */
+    public static function list(
+        array $items,
+        ?int $count = null,
+        ?int $nextOffset = null,
+        array $extra = [],
+        array $metadata = [],
+    ): self {
+        $data = array_merge($extra, [
+            'items' => array_values($items),
+            'count' => $count ?? count($items),
+            'next_offset' => $nextOffset,
+        ]);
+
+        return new self(true, $data, null, null, $metadata);
+    }
+
+    /**
      * Alias für error() – Backwards-Kompatibilität
      */
     public static function failure(string $error, ?string $code = null, array $metadata = []): self

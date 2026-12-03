@@ -64,6 +64,7 @@ class ToolMetadataResolver
             'deprecated' => false,
             'successor_name' => null,
             'cost_per_call_eur' => null,
+            'output_schema' => null,
             'tags' => $tags,
             'required_params' => $requiredParams,
             'optional_params' => $optionalParams,
@@ -148,7 +149,10 @@ class ToolMetadataResolver
     private function applyExplicitMetadata(array $meta, array $explicit): array
     {
         // Direkt übernehmbare Keys
-        $directKeys = ['kind', 'namespace', 'module', 'intent', 'tier', 'cost_class', 'read_only', 'deprecated', 'successor_name', 'cost_per_call_eur'];
+        // output_schema (#3): optionales JSON-Schema der Tool-AUSGABE. Default null;
+        // ein Tool deklariert es via ToolMetadataContract::getMetadata(). Grundlage für
+        // Code Mode (#8), das daraus TS-Typen ableitet.
+        $directKeys = ['kind', 'namespace', 'module', 'intent', 'tier', 'cost_class', 'read_only', 'deprecated', 'successor_name', 'cost_per_call_eur', 'output_schema'];
 
         foreach ($directKeys as $key) {
             if (array_key_exists($key, $explicit)) {
