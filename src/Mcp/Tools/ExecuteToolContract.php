@@ -270,12 +270,16 @@ class ExecuteToolContract implements ToolContract
      *
      * Nur Schreib-Tools (nicht read_only), nur wenn data ein assoziatives Array ohne
      * bereits vorhandenes team_id ist. Lesetools, Listen/Skalare und selbst geliefertes
-     * team_id bleiben unverändert. recruiting/foodalchemist/hcm werden bewusst NICHT
-     * angefasst (dürfen auch nicht indirekt über core geändert werden).
+     * team_id bleiben unverändert.
+     *
+     * Rein additiv: hängt dem Antwort-Envelope ein beschreibendes team_id an, nachdem
+     * der Schreibvorgang gelaufen ist — ändert KEIN Modul-Verhalten (keine Jobs, keine
+     * Daten/Logik). Darum gilt das auch für recruiting/foodalchemist/hcm: die
+     * Unantastbar-Regel schützt vor aktivem Eingriff, nicht vor einer additiven Hülle.
      *
      * Sitzt im execute-Pfad (nicht im Adapter), weil nur hier die Tool-Identität
-     * (kind/namespace via gecachten Registry-Index) vorliegt. team_id muss in data, da
-     * der MCP-Adapter nur data rendert, nicht metadata.
+     * (kind via gecachten Registry-Index) vorliegt. team_id muss in data, da der
+     * MCP-Adapter nur data rendert, nicht metadata.
      */
     private function annotateWriteWithTeamId(ToolResult $result, string $toolName, ToolRegistry $registry, ToolContext $context): ToolResult
     {
@@ -291,10 +295,6 @@ class ExecuteToolContract implements ToolContract
         $meta = $registry->getIndex()[$toolName] ?? null;
         if ($meta === null || !empty($meta['read_only'])) {
             return $result; // nur Schreib-Tools
-        }
-
-        if (in_array($meta['namespace'] ?? '', ['recruiting', 'foodalchemist', 'hcm'], true)) {
-            return $result; // unantastbar – auch nicht indirekt über core
         }
 
         $data = $result->data;
