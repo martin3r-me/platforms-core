@@ -32,15 +32,15 @@ class DiscoveryMcpServer extends Server
     protected string $instructions = <<<'MARKDOWN'
 Platform MCP Server. Bietet Zugriff auf alle registrierten Tools der Platform.
 
-## PFLICHT: Erster Call
+## Team-Kontext
 
-**IMMER `core__context__GET` als allerersten Call ausführen**, bevor irgendein anderes Tool genutzt wird. Dieses Tool liefert den aktiven UI-Team-Kontext des Users und stellt sicher, dass alle folgenden Operationen im richtigen Team laufen. Ohne diesen initialen Call besteht das Risiko, dass Tools im falschen Team-Kontext ausgeführt werden.
+Der Team-Kontext ist beim Session-Start **automatisch gesetzt** (dein aktives UI-Team bzw. das Team der MCP-Session) — alle Tools laufen von sich aus im richtigen Team, kein Erstcall nötig. `core__context__GET` ist daher **optional**: nutze es, wenn du den aktiven Kontext sehen oder bestätigen willst; mit `core__team__switch` wechselst du das Team. Schreibende Tools geben das betroffene Team als `team_id` in ihrer Antwort zurück.
 
 ## Immer verfügbare Tools
 
 Diese Tools sind von Anfang an aufrufbar — ohne Nachladen:
 
-- `core__context__GET` - Aktiver Team-Kontext (siehe PFLICHT oben)
+- `core__context__GET` - Aktiver Team-Kontext (optional — Kontext ist automatisch gesetzt)
 - `core__user__GET` - Wer bin ich? (User-Info)
 - `core__teams__GET` - Welche Teams habe ich?
 - `core__modules__GET` - Welche Module gibt es?
