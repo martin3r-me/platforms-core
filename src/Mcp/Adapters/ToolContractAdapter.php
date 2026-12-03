@@ -74,11 +74,18 @@ class ToolContractAdapter extends Tool
                 $description = $this->enrichDescriptionWithConstraints($description, $property, $type);
 
                 // Property basierend auf Typ erstellen
+                // 'object' bewusst als offenes Objekt ({"type":"object"}, keine
+                // additionalProperties:false) — damit arguments & Co. ehrlich als Objekt
+                // beworben werden (vorher fehlte der Fall → landete auf string, was die
+                // Diskrepanz „bewirbt string, validiert object" verursachte). Clients, die
+                // weiter einen JSON-String senden, fängt normalizeArguments() vor der
+                // Validierung ab (String-Toleranz als Übergang).
                 $prop = match ($type) {
                     'integer' => $schema->integer(),
                     'number' => $schema->number(),
                     'boolean' => $schema->boolean(),
                     'array' => $schema->array(),
+                    'object' => $schema->object(),
                     default => $schema->string(),
                 };
 

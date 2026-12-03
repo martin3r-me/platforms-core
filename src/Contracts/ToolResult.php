@@ -58,6 +58,38 @@ class ToolResult
     }
 
     /**
+     * Strukturierter Fehler im einheitlichen Format (Slice 2, #4).
+     *
+     * Ergänzt message + code um die optionalen Felder field/expected/example (und
+     * beliebige weitere via $extra, z. B. `suggestions`). Die Zusatzfelder landen
+     * über den Metadata-Merge in toArray() unter `error`, sodass die Antwort einheitlich
+     * aussieht: { ok:false, error:{ message, code, field?, expected?, example?, ... } }.
+     *
+     * Umgeht bewusst die Heuristik von error() (klare Zuordnung message↔code).
+     */
+    public static function invalid(
+        string $message,
+        string $code = 'INVALID_PAYLOAD',
+        ?string $field = null,
+        ?string $expected = null,
+        mixed $example = null,
+        array $extra = [],
+    ): self {
+        $details = $extra;
+        if ($field !== null) {
+            $details['field'] = $field;
+        }
+        if ($expected !== null) {
+            $details['expected'] = $expected;
+        }
+        if ($example !== null) {
+            $details['example'] = $example;
+        }
+
+        return new self(false, null, $message, $code, $details);
+    }
+
+    /**
      * Erstellt ein Fehler-Ergebnis
      */
     public static function error(string $error, ?string $code = null, array $metadata = []): self

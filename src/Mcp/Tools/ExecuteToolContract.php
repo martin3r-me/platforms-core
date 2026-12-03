@@ -61,10 +61,13 @@ class ExecuteToolContract implements ToolContract
                 $hint = in_array('params', $unknownKeys, true)
                     ? ' Meintest du "arguments" statt "params"?'
                     : '';
-                return ToolResult::failure(
+                return ToolResult::invalid(
                     'Unbekannte(r) Payload-Key(s): "' . implode('", "', $unknownKeys) . '". ' .
                     'Erlaubt sind nur "tool" und "arguments".' . $hint,
-                    'INVALID_PAYLOAD'
+                    'INVALID_PAYLOAD',
+                    field: implode(', ', $unknownKeys),
+                    expected: 'nur "tool" und "arguments"',
+                    example: 'execute(tool="planner.projects.GET", arguments={"limit": 10})',
                 );
             }
 
@@ -82,11 +85,13 @@ class ExecuteToolContract implements ToolContract
                 } else {
                     $decoded = json_decode($trimmed, true);
                     if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
-                        return ToolResult::failure(
+                        return ToolResult::invalid(
                             'Parameter "arguments" muss ein JSON-Objekt sein (oder gültiges JSON als String). ' .
-                            'Empfangen wurde ein nicht-parsebarer String. ' .
-                            'Beispiel: execute(tool="planner.projects.GET", arguments={"limit": 10})',
-                            'INVALID_PAYLOAD'
+                            'Empfangen wurde ein nicht-parsebarer String.',
+                            'INVALID_PAYLOAD',
+                            field: 'arguments',
+                            expected: 'object',
+                            example: '{"limit": 10}',
                         );
                     }
                     $toolArguments = $decoded;
@@ -94,9 +99,12 @@ class ExecuteToolContract implements ToolContract
             }
 
             if (!is_string($toolName) || trim($toolName) === '') {
-                return ToolResult::failure(
-                    'Parameter "tool" ist erforderlich. Beispiel: execute(tool="planner.projects.GET")',
-                    'MISSING_PARAMETER'
+                return ToolResult::invalid(
+                    'Parameter "tool" ist erforderlich.',
+                    'MISSING_PARAMETER',
+                    field: 'tool',
+                    expected: 'string (Tool-Name mit Punkten)',
+                    example: 'planner.projects.GET',
                 );
             }
 
@@ -117,9 +125,18 @@ class ExecuteToolContract implements ToolContract
                 if ($registry->has($altName)) {
                     $toolName = $altName;
                 } else {
-                    return ToolResult::failure(
-                        "Tool '{$toolName}' nicht gefunden. Nutze tools__GET(module=\"...\") um verfügbare Tools zu sehen.",
-                        'TOOL_NOT_FOUND'
+                    $suggestions = $this->suggestSimilarTools($toolName, $registry);
+                    $message = "Tool '{$toolName}' nicht gefunden.";
+                    $message .= $suggestions
+                        ? ' Meintest du: ' . implode(', ', $suggestions) . '?'
+                        : ' Nutze tool_registry.SEARCH(query="...") um Tools zu finden.';
+
+                    return ToolResult::invalid(
+                        $message,
+                        'TOOL_NOT_FOUND',
+                        field: 'tool',
+                        example: $suggestions[0] ?? 'planner.projects.GET',
+                        extra: $suggestions ? ['suggestions' => $suggestions] : [],
                     );
                 }
             }
@@ -242,6 +259,56 @@ class ExecuteToolContract implements ToolContract
             ]);
             return ToolResult::failure('Fehler: ' . $e->getMessage(), 'EXECUTION_ERROR');
         }
+    }
+
+    /**
+     * Schlägt bei unbekanntem Tool-Namen ähnliche echte Namen vor (Tippfehler-Hilfe, Slice 2).
+     *
+     * Reine String-Ähnlichkeit (similar_text) über alle registrierten Namen — der
+     * Fehlerfall ist ein vertippter/erfundener NAME, kein semantischer Freitext, darum
+     * passt Namens-Ähnlichkeit besser als die semantische Suche. Es werden nur Tools
+     * vorgeschlagen, auf die der User Zugriff hat (wie die Suche).
+     *
+     * @return array<int, string>
+     */
+    private function suggestSimilarTools(string $unknown, ToolRegistry $registry, int $max = 5): array
+    {
+        $needle = mb_strtolower(str_replace('__', '.', trim($unknown)));
+        if ($needle === '') {
+            return [];
+        }
+
+        $scored = [];
+        foreach ($registry->names() as $name) {
+            $percent = 0.0;
+            similar_text($needle, mb_strtolower($name), $percent);
+            if ($percent >= 45.0) {
+                $scored[$name] = $percent;
+            }
+        }
+
+        if (empty($scored)) {
+            return [];
+        }
+
+        arsort($scored);
+
+        $out = [];
+        try {
+            $permission = app(ToolPermissionService::class);
+            foreach (array_keys($scored) as $name) {
+                if ($permission->hasAccess($name)) {
+                    $out[] = $name;
+                    if (count($out) >= $max) {
+                        break;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $out = array_slice(array_keys($scored), 0, $max);
+        }
+
+        return $out;
     }
 
     /**
