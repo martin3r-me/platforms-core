@@ -283,10 +283,23 @@ class ToolContractAdapter extends Tool
     }
 
     /**
-     * Normalisiert Argumente (konvertiert JSON-Strings zu Arrays/Objekten)
+     * Normalisiert Argumente an der MCP-Grenze (schema-getrieben, VOR der Validierung).
+     *
+     * Zwei Toleranzen gegen lose typisierende MCP-Clients — beide rein additiv, sie
+     * ändern kein Modul-Verhalten, sondern nehmen nur den im Schema deklarierten Typ
+     * tolerant an:
+     *   1) JSON-String → Array/Objekt (für object/array-Felder, z.B. `arguments`).
+     *   2) Skalar-String → deklarierter Skalar: manche Clients senden boolean/integer/
+     *      number als String ("true", "10"). Deklariert das Schema den Typ skalar, wird
+     *      hier auf genau diesen Typ konvertiert (sonst würde der Validator is_bool/
+     *      is_int ablehnen, obwohl der Wert eindeutig gemeint ist — das blockierte z.B.
+     *      dry_run=true, das über manche Transporte als String "true" ankommt).
+     * Nicht eindeutig konvertierbare Strings bleiben unverändert → die Validierung
+     * entscheidet dann ehrlich.
      */
     private function normalizeArguments(array $arguments): array
     {
+        $properties = $this->tool->getSchema()['properties'] ?? [];
         $normalized = [];
 
         foreach ($arguments as $key => $value) {
@@ -294,15 +307,39 @@ class ToolContractAdapter extends Tool
                 $decoded = json_decode($value, true);
                 if (json_last_error() === JSON_ERROR_NONE) {
                     $normalized[$key] = $decoded;
-                } else {
-                    $normalized[$key] = $value;
+                    continue;
                 }
-            } else {
-                $normalized[$key] = $value;
             }
+
+            if (is_string($value) && isset($properties[$key]['type'])) {
+                $normalized[$key] = $this->coerceScalarString($value, $properties[$key]['type']);
+                continue;
+            }
+
+            $normalized[$key] = $value;
         }
 
         return $normalized;
+    }
+
+    /**
+     * Konvertiert einen String auf den schema-deklarierten Skalar-Typ, sofern eindeutig.
+     * Mehrdeutige Werte bleiben unverändert (der Validator meldet sie dann ehrlich).
+     */
+    private function coerceScalarString(string $value, string $type): mixed
+    {
+        $trimmed = trim($value);
+
+        return match ($type) {
+            'boolean' => match (mb_strtolower($trimmed)) {
+                'true', '1' => true,
+                'false', '0' => false,
+                default => $value,
+            },
+            'integer' => preg_match('/^-?\d+$/', $trimmed) === 1 ? (int) $trimmed : $value,
+            'number' => is_numeric($trimmed) ? (float) $trimmed : $value,
+            default => $value,
+        };
     }
 
     /**
