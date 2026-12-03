@@ -7,10 +7,22 @@ use Illuminate\Support\Facades\Log;
 
 class ToolRegistryService
 {
+    /** RRF-Dämpfung (Standardwert aus der Literatur; dämpft den Einfluss hinterer Ränge). */
+    private const RRF_K = 60;
+
+    /** Semantische Kandidaten je Suche (Recall-Puffer über das angefragte Limit). */
+    private const SEMANTIC_CANDIDATES = 25;
+
+    /**
+     * $embeddings ist OPTIONAL: im Container (app(ToolRegistryService::class)) wird der
+     * Singleton per Auto-Wiring injiziert → Hybrid-Suche. Direkt instanziiert (Tests)
+     * bleibt es null → reine Lexik, unverändertes Verhalten.
+     */
     public function __construct(
         private ToolRegistry $registry,
         private ToolPermissionService $permissionService,
         private ToolInsightsService $insightsService,
+        private ?EmbeddingService $embeddings = null,
     ) {}
 
     /**
@@ -28,37 +40,150 @@ class ToolRegistryService
         // Filter anwenden
         $index = $this->applyFilters($index, $filters);
 
-        // Permission-Filter
+        // Permission-Filter (gilt als ACL auch für semantische Kandidaten: alles,
+        // was hier rausfällt, kann unten nicht über Embeddings zurückkommen)
         $index = array_filter($index, fn(array $meta) => $this->permissionService->hasAccess($meta['name']));
 
-        // Scoring über den gemeinsamen Matcher (Synonyme, Kind-Bonus, Namespace-Gewicht)
         $matcher = new ToolMatcher();
         $analysis = $matcher->analyze($query);
         $tokens = $analysis['tokens'];
-        $scored = [];
 
-        foreach ($index as $name => $meta) {
-            $score = $this->score($matcher, $analysis, $meta);
+        // Leere Query: alle (erlaubten) Tools nach Name — unverändertes Verhalten.
+        if (empty($tokens)) {
+            $names = array_keys($index);
+            sort($names);
+            $names = array_slice($names, 0, $limit);
 
-            // Bei leerer Query ohne Tokens: alle zeigen (score 0)
-            // Bei Query mit Tokens: nur Treffer mit score > 0
-            if (!empty($tokens) && $score <= 0) {
-                continue;
-            }
-
-            $scored[] = ['meta' => $meta, 'score' => $score];
+            return array_map(fn($n) => $this->formatCompact($index[$n]), $names);
         }
 
-        // Nach Score sortieren (absteigend), bei Gleichstand nach Name
-        usort($scored, function ($a, $b) {
-            $diff = $b['score'] <=> $a['score'];
-            return $diff !== 0 ? $diff : strcmp($a['meta']['name'], $b['meta']['name']);
+        // 1) Lexikalische Rangliste (Matcher: Synonyme, Kind-Bonus, Namespace-Gewicht).
+        $lexical = [];
+        foreach ($index as $name => $meta) {
+            $score = $this->score($matcher, $analysis, $meta);
+            if ($score > 0) {
+                $lexical[$name] = $score;
+            }
+        }
+        $lexicalRanks = $this->toRanks($this->sortByScoreThenName($lexical));
+
+        // 2) Semantische Rangliste (Embeddings). Fail-safe: Fehler → leer → reine Lexik.
+        $semanticRanks = $this->semanticRanks($query, $index);
+
+        // Keine Semantik verfügbar (kein Provider, Tests, abgeschaltet): altes Verhalten.
+        if (empty($semanticRanks)) {
+            $ranked = array_slice($this->sortByScoreThenName($lexical), 0, $limit);
+
+            return array_map(fn($n) => $this->formatCompact($index[$n]), $ranked);
+        }
+
+        // 3) Hybrid-Merge via Reciprocal Rank Fusion über die Vereinigung beider Listen.
+        // So zählt ein Tool, das nur eine der beiden Suchen findet (Recall), und die
+        // Lexik-Präferenzen (Namespace/Kind) bleiben über ihren Rang + Tiebreak erhalten.
+        $candidates = array_unique(array_merge(array_keys($lexicalRanks), array_keys($semanticRanks)));
+        $fused = [];
+        foreach ($candidates as $name) {
+            $fused[$name] = $this->rrf($lexicalRanks[$name] ?? null)
+                + $this->rrf($semanticRanks[$name] ?? null);
+        }
+
+        $ranked = array_keys($fused);
+        usort($ranked, function ($a, $b) use ($fused, $lexical) {
+            $diff = $fused[$b] <=> $fused[$a];
+            if ($diff !== 0) {
+                return $diff;
+            }
+            // Tiebreak: stärkerer Lexik-Treffer zuerst (trägt Namespace-/Kind-Gewicht), dann Name.
+            $lx = ($lexical[$b] ?? 0) <=> ($lexical[$a] ?? 0);
+
+            return $lx !== 0 ? $lx : strcmp($a, $b);
+        });
+        $ranked = array_slice($ranked, 0, $limit);
+
+        return array_map(fn($n) => $this->formatCompact($index[$n]), $ranked);
+    }
+
+    /**
+     * Sortiert ein name→score-Array deterministisch: Score absteigend, dann Name.
+     *
+     * @param array<string,int> $scored
+     * @return array<int,string> sortierte Namen (bester zuerst)
+     */
+    private function sortByScoreThenName(array $scored): array
+    {
+        $names = array_keys($scored);
+        usort($names, function ($a, $b) use ($scored) {
+            $diff = $scored[$b] <=> $scored[$a];
+            return $diff !== 0 ? $diff : strcmp($a, $b);
         });
 
-        // Limit anwenden
-        $scored = array_slice($scored, 0, $limit);
+        return $names;
+    }
 
-        return array_map(fn($item) => $this->formatCompact($item['meta']), $scored);
+    /**
+     * Macht aus einer bereits sortierten Namensliste eine 1-basierte Rang-Map.
+     *
+     * @param array<int,string> $orderedNames bester zuerst
+     * @return array<string,int> name → rank
+     */
+    private function toRanks(array $orderedNames): array
+    {
+        $ranks = [];
+        $rank = 1;
+        foreach ($orderedNames as $name) {
+            $ranks[$name] = $rank++;
+        }
+
+        return $ranks;
+    }
+
+    /** Reciprocal-Rank-Fusion-Beitrag eines Rangs (null = nicht in dieser Liste). */
+    private function rrf(?int $rank): float
+    {
+        return $rank === null ? 0.0 : 1.0 / (self::RRF_K + $rank);
+    }
+
+    /**
+     * Semantische Rangliste über den EmbeddingService (Tool-Korpus unter Sentinel-Team).
+     *
+     * Fail-safe: ohne injizierten Service, bei abgeschalteter Suche oder bei jedem
+     * Fehler (kein API-Key, Netz, Dimension) → leeres Array → Aufrufer fällt auf Lexik
+     * zurück. Nur erlaubte/gefilterte Tools (im übergebenen $index) überleben.
+     *
+     * @param array<string,array> $index
+     * @return array<string,int> name → rank
+     */
+    private function semanticRanks(string $query, array $index): array
+    {
+        if ($this->embeddings === null || ! config('core.mcp.tool_search.embeddings', true)) {
+            return [];
+        }
+
+        try {
+            $hits = $this->embeddings->search(
+                teamId: ToolEmbeddingIndexer::SENTINEL_TEAM_ID,
+                queryText: $query,
+                entityTypes: [ToolEmbeddingIndexer::ENTITY_TYPE],
+                limit: self::SEMANTIC_CANDIDATES,
+            );
+        } catch (\Throwable $e) {
+            Log::warning('[ToolRegistryService] Semantische Suche fehlgeschlagen, Fallback auf Lexik', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return [];
+        }
+
+        // Store liefert nach Score absteigend. Nur erlaubte/aktive Tools behalten.
+        $ordered = [];
+        foreach ($hits as $hit) {
+            $name = (string) ($hit['entity_id'] ?? '');
+            if ($name !== '' && isset($index[$name])) {
+                $ordered[] = $name;
+            }
+        }
+
+        return $this->toRanks($ordered);
     }
 
     /**

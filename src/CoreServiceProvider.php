@@ -275,6 +275,7 @@ class CoreServiceProvider extends ServiceProvider
                 \Platform\Core\Console\Commands\BackfillContextDateTimesCommand::class,
                 \Platform\Core\Console\Commands\RefreshExpansionHorizonCommand::class,
                 \Platform\Core\Console\Commands\MigrateEmbeddingStoreCommand::class,
+                \Platform\Core\Console\Commands\IndexToolEmbeddingsCommand::class,
             ]);
         }
 
@@ -327,6 +328,11 @@ class CoreServiceProvider extends ServiceProvider
 
         $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, function (\Illuminate\Console\Scheduling\Schedule $schedule) {
             $schedule->job(new \Platform\Core\Jobs\RebuildToolCatalogsJob)->hourly();
+
+            // Tool-Embeddings für die semantische Tool-Suche frisch halten. Stündlich,
+            // damit neue/geänderte Tools eines Deploys zeitnah im Index landen; dank
+            // Skip-if-unchanged ist jeder Lauf nach dem ersten ein Fast-No-op.
+            $schedule->command('tools:embeddings:index')->hourly();
 
             // Sonntags 03:00 Uhr: Stale Records purgen + Orphan-Audit
             $schedule->command('platform:purge-stale-records --force')->weeklyOn(0, '03:00');

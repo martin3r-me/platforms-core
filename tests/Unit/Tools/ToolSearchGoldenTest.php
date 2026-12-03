@@ -27,6 +27,11 @@ use Platform\Core\Tools\ToolRegistry;
  * Hier ankert Slice 1: wenn der Matcher Namespace-Gewicht (Kern > integrations.*)
  * und ein Synonym-/Verb-Lexikon bekommt, werden die mit "SLICE 1" markierten Fälle
  * (unten, heute noch nicht asserted) scharf geschaltet.
+ *
+ * Deckungsbereich: Dieser Test misst den LEXIK-Pfad. `ToolRegistryService` wird hier
+ * ohne `EmbeddingService` instanziiert (Konstruktor-Default null) → `search()` nimmt
+ * den rein lexikalischen Zweig. Die semantische Hybrid-Suche (Embeddings + RRF-Merge)
+ * braucht einen Live-Provider und wird darum nicht hier, sondern live geprüft.
  */
 class ToolSearchGoldenTest extends TestCase
 {
