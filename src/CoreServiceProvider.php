@@ -619,7 +619,15 @@ class CoreServiceProvider extends ServiceProvider
         // Tool Registry, Executor & Orchestrator als Singleton registrieren
         $this->app->singleton(\Platform\Core\Tools\ToolRegistry::class);
         $this->app->singleton(\Platform\Core\Tools\ToolExecutor::class);
-        
+
+        // Code Mode (#8): austauschbare JS-Runtime. Aktuell Stub (keine Runtime eingebettet);
+        // Austausch gegen ExtismCodeRuntime ist nur diese eine Binding-Zeile (sobald ext-ffi
+        // + libextism im Image liegen).
+        $this->app->bind(
+            \Platform\Core\Services\CodeMode\CodeRuntimeInterface::class,
+            \Platform\Core\Services\CodeMode\StubCodeRuntime::class,
+        );
+
         // Contact Resolution Registry (für CRM, HCM, etc.)
         $this->app->singleton(\Platform\Core\Services\Comms\ContactResolverRegistry::class);
 

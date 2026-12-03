@@ -9,6 +9,7 @@ use Platform\Core\Services\ToolPermissionService;
 use Platform\Core\Mcp\McpSessionToolManager;
 use Platform\Core\Mcp\Tools\ToolDiscoveryToolContract;
 use Platform\Core\Mcp\Tools\ExecuteToolContract;
+use Platform\Core\Mcp\Tools\CodeTool;
 use Platform\Core\Mcp\Adapters\ToolContractAdapter;
 use Platform\Core\Models\McpSession;
 use Platform\Core\SemanticLayer\Services\SemanticLayerResolver;
@@ -215,6 +216,17 @@ MARKDOWN;
                 $this->tools[] = $adapter;
             } catch (\Throwable $e) {
                 Log::warning("[DiscoveryMcpServer] Execute-Tool konnte nicht hinzugefügt werden", [
+                    'error' => $e->getMessage(),
+                ]);
+            }
+
+            // Code-Mode-Tool hinzufügen (#8): JS-Sandbox über office.search/call/plan
+            try {
+                $codeTool = new CodeTool();
+                $adapter = new ToolContractAdapter($codeTool, $this->sessionId);
+                $this->tools[] = $adapter;
+            } catch (\Throwable $e) {
+                Log::warning("[DiscoveryMcpServer] Code-Tool konnte nicht hinzugefügt werden", [
                     'error' => $e->getMessage(),
                 ]);
             }

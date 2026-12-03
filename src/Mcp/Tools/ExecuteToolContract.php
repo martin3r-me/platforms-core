@@ -5,6 +5,7 @@ namespace Platform\Core\Mcp\Tools;
 use Platform\Core\Contracts\ToolContract;
 use Platform\Core\Contracts\ToolContext;
 use Platform\Core\Contracts\ToolResult;
+use Platform\Core\Contracts\ToolMetadataContract;
 use Platform\Core\Events\ToolExecuted;
 use Platform\Core\Events\ToolFailed;
 use Platform\Core\Tools\ToolRegistry;
@@ -12,6 +13,7 @@ use Platform\Core\Tools\ToolMetadataResolver;
 use Platform\Core\Services\ToolPermissionService;
 use Platform\Core\Services\ToolDryRunService;
 use Platform\Core\Services\DryRunUnsupported;
+use Platform\Core\Services\ToolIdempotencyService;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -227,7 +229,8 @@ class ExecuteToolContract implements ToolContract
                         field: 'approval_token',
                     );
                 }
-                // gültig → echte Ausführung unten
+                // gültig → echte Ausführung, mit Idempotenz-Dedup (Option A, Slice 6).
+                return $this->runRealWithIdempotency($tool, $toolName, $toolArguments, $context, $registry);
             } elseif ($dryRun) {
                 // Probelauf: zeigt, was passieren würde, ohne zu schreiben, und prägt ein Token.
                 // Read-only-Tools haben keine Nebenwirkung → einfach real ausführen (kein Token).
@@ -291,7 +294,57 @@ class ExecuteToolContract implements ToolContract
      * Tracking-Event, Rückgabe. Gemeinsamer Pfad für normalen execute und
      * Token-freigegebene Ausführung (Slice 5).
      */
-    private function runReal(ToolContract $tool, string $toolName, array $toolArguments, ToolContext $context, ToolRegistry $registry): ToolResult
+    /**
+     * Echte Ausführung AUF DEM TOKEN-PFAD mit Idempotenz-Dedup (Option A, Slice 6, #7/#8).
+     *
+     * Bewusst eng: nur der per approval_token freigegebene Schreibweg (= der aus Code Mode)
+     * erbt die content-abgeleitete Dedup des {@see ToolIdempotencyService}. Der normale
+     * execute-Pfad bleibt unverändert (keine globale Verhaltensänderung quer durch alle
+     * Module — siehe Grundsatzentscheidung „eng statt breit").
+     *
+     * Nur Tools, die sich selbst als `idempotent` deklarieren (ToolMetadataContract),
+     * werden dedupliziert; bei gleichem tool+args+user+team innerhalb 24 h kommt das
+     * vorige Ergebnis zurück statt eines zweiten Schreibvorgangs. Create-Tools ohne das
+     * Flag bleiben best-effort (nur das Single-use-Token schützt vor Replay). Fail-safe:
+     * jeder Fehler im Dedup-Pfad fällt auf normale Ausführung zurück.
+     */
+    private function runRealWithIdempotency(ToolContract $tool, string $toolName, array $toolArguments, ToolContext $context, ToolRegistry $registry): ToolResult
+    {
+        $idempotencyKey = null;
+
+        try {
+            $isIdempotent = $tool instanceof ToolMetadataContract
+                && !empty($tool->getMetadata()['idempotent']);
+
+            if ($isIdempotent) {
+                $service = app(ToolIdempotencyService::class);
+                $idempotencyKey = $service->generateKey($toolName, $toolArguments, $context);
+
+                $duplicate = $service->checkDuplicate($idempotencyKey);
+                if ($duplicate) {
+                    Log::info('[MCP Execute] Idempotenz-Treffer — vorheriges Ergebnis', [
+                        'tool' => $toolName,
+                        'original_execution_id' => $duplicate->id,
+                    ]);
+
+                    return ToolResult::success(
+                        $duplicate->result_data ?? [],
+                        [
+                            'idempotent_replay' => true,
+                            'original_execution_id' => $duplicate->id,
+                        ],
+                    );
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('[MCP Execute] Idempotenz-Check übersprungen', ['error' => $e->getMessage()]);
+            $idempotencyKey = null;
+        }
+
+        return $this->runReal($tool, $toolName, $toolArguments, $context, $registry, $idempotencyKey);
+    }
+
+    private function runReal(ToolContract $tool, string $toolName, array $toolArguments, ToolContext $context, ToolRegistry $registry, ?string $idempotencyKey = null): ToolResult
     {
         Log::info('[MCP Execute] Tool wird ausgeführt', [
             'tool' => $toolName,
@@ -332,6 +385,7 @@ class ExecuteToolContract implements ToolContract
                 duration: $duration,
                 memoryUsage: $memUsage,
                 traceId: $traceId,
+                idempotencyKey: $idempotencyKey,
             ));
         } catch (\Throwable $e) {
             Log::warning('[MCP Execute] Event-Tracking fehlgeschlagen', ['error' => $e->getMessage()]);
@@ -438,6 +492,19 @@ class ExecuteToolContract implements ToolContract
         }
 
         return $out;
+    }
+
+    /**
+     * Stellt sicher, dass die Registry befüllt ist (idempotent). Öffentlich, damit
+     * Code Mode (CodeBridge) denselben Load-Guard nutzen kann, bevor es getIndex()/
+     * search() anfasst — sonst sähe es bei leerer Registry keine Tools.
+     */
+    public function ensureLoaded(): void
+    {
+        $registry = app(ToolRegistry::class);
+        if (count($registry->all()) === 0) {
+            $this->loadToolsIntoRegistry($registry);
+        }
     }
 
     /**
