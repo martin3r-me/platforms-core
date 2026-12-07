@@ -334,8 +334,13 @@ class CoreServiceProvider extends ServiceProvider
             // Skip-if-unchanged ist jeder Lauf nach dem ersten ein Fast-No-op.
             $schedule->command('tools:embeddings:index')->hourly();
 
-            // Sonntags 03:00 Uhr: Stale Records purgen + Orphan-Audit
-            $schedule->command('platform:purge-stale-records --force')->weeklyOn(0, '03:00');
+            // Sonntags 03:00 Uhr: Orphan-Audit. Stale-Purge nur bewusst per Flag
+            // (core.purge_stale_records.enabled): der Job soft-deleted JEDEN Record
+            // mit last_viewed_at > N Tage, auch aktive/erledigte Aufgaben.
+            if (config('core.purge_stale_records.enabled', false)) {
+                $schedule->command('platform:purge-stale-records --force --days='.(int) config('core.purge_stale_records.days', 30))
+                    ->weeklyOn(0, '03:00');
+            }
             $schedule->command('platform:audit-team-orphans')->weeklyOn(0, '03:30');
 
             // Context-Date-Times: rollendes 90-Tage-Occurrences-Fenster nachts auffrischen.
