@@ -6,6 +6,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Stale-Purge (platform:purge-stale-records)
+    |--------------------------------------------------------------------------
+    |
+    | Default AUS. Aktiv soft-deleted der Sonntags-Job alle Records (jede Tabelle
+    | mit last_viewed_at), die länger als `days` nicht angesehen wurden —
+    | unabhängig von Status. Nur bewusst einschalten.
+    |
+    */
+
+    'purge_stale_records' => [
+        'enabled' => (bool) env('CORE_PURGE_STALE_RECORDS', false),
+        'days' => (int) env('CORE_PURGE_STALE_DAYS', 30),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Context-Date-Times: Dual-Write-Whitelist
     |--------------------------------------------------------------------------
     |
