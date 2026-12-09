@@ -34,6 +34,21 @@
                 <span class="truncate">Haupt-Dashboard</span>
             </a>
 
+            {{-- Angepinnte Module (Reihenfolge der Modulleiste) --}}
+            @if(count($pins))
+                @php $moduleTitles = collect($modules)->mapWithKeys(fn ($m) => [$m['key'] => $m['title'] ?? $m['label'] ?? ucfirst($m['key'])]); @endphp
+                <div class="mb-3 rounded-[6px] border border-[color:var(--nx-line)] px-2 py-1.5" x-show="!search">
+                    <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--nx-faint)]">Modulleiste ({{ count($pins) }}/{{ \Platform\Core\Livewire\ModuleFlyout::MAX_PINS }})</h3>
+                    @foreach($pins as $pinKey)
+                        <div class="flex items-center gap-1 text-sm text-[color:var(--nx-text)]">
+                            <span class="flex-1 truncate">{{ $moduleTitles[$pinKey] ?? $pinKey }}</span>
+                            <button type="button" wire:click="movePin('{{ $pinKey }}', 'up')" @disabled($loop->first) title="Nach vorn" class="rounded p-0.5 hover:bg-[color:var(--nx-hover)] disabled:opacity-30">@svg('heroicon-o-chevron-up', 'w-3.5 h-3.5')</button>
+                            <button type="button" wire:click="movePin('{{ $pinKey }}', 'down')" @disabled($loop->last) title="Nach hinten" class="rounded p-0.5 hover:bg-[color:var(--nx-hover)] disabled:opacity-30">@svg('heroicon-o-chevron-down', 'w-3.5 h-3.5')</button>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+
             {{-- Gruppierte Module — Gruppen bleiben als Block zusammen, fließen in Spalten --}}
             <div class="gap-x-4 [column-fill:balance] sm:columns-2 lg:columns-3">
                 @foreach($groupedModules as $groupKey => $group)
@@ -57,11 +72,12 @@
                                         : ($module['url'] ?? '#');
                                     $isCurrent = $currentModule === $title;
                                 @endphp
+                                @php $isPinned = in_array($module['key'], $pins, true); @endphp
+                                <div class="group/mod flex items-center" x-show="!search || '{{ strtolower($title) }}'.includes(search.toLowerCase())">
                                 <a href="{{ $finalUrl }}"
                                     data-module-title="{{ $title }}"
                                     @click="moduleFlyoutOpen = false; search = ''"
-                                    x-show="!search || '{{ strtolower($title) }}'.includes(search.toLowerCase())"
-                                    class="mod-item flex items-center gap-2 rounded-[6px] px-2 py-1 text-sm transition-colors hover:bg-[color:var(--nx-hover)] {{ $isCurrent ? 'bg-[color:var(--nx-accent-soft)] font-medium text-[color:var(--nx-text)]' : 'text-[color:var(--nx-text)]' }}">
+                                    class="mod-item flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-2 py-1 text-sm transition-colors hover:bg-[color:var(--nx-hover)] {{ $isCurrent ? 'bg-[color:var(--nx-accent-soft)] font-medium text-[color:var(--nx-text)]' : 'text-[color:var(--nx-text)]' }}">
                                     @if(!empty($icon))
                                         <x-dynamic-component :component="$icon" class="w-4 h-4 shrink-0 text-[color:var(--nx-muted)]" />
                                     @else
@@ -69,6 +85,14 @@
                                     @endif
                                     <span class="truncate">{{ $title }}</span>
                                 </a>
+                                @if($isPinned || count($pins) < \Platform\Core\Livewire\ModuleFlyout::MAX_PINS)
+                                    <button type="button" wire:click="togglePin('{{ $module['key'] }}')"
+                                        title="{{ $isPinned ? 'Aus der Modulleiste lösen' : 'An die Modulleiste anpinnen' }}"
+                                        class="ml-1 shrink-0 rounded p-1 hover:bg-[color:var(--nx-hover)] {{ $isPinned ? 'text-[color:var(--nx-accent)]' : 'text-[color:var(--nx-faint)] opacity-0 focus:opacity-100 group-hover/mod:opacity-100' }}">
+                                        @svg($isPinned ? 'heroicon-s-star' : 'heroicon-o-star', 'w-3.5 h-3.5')
+                                    </button>
+                                @endif
+                                </div>
                             @endforeach
                         </div>
                     </div>
