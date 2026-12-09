@@ -2,6 +2,7 @@
 
 namespace Platform\Core\Livewire;
 
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Illuminate\Support\Facades\Auth;
 use Platform\Core\PlatformCore;
@@ -43,6 +44,7 @@ class Navbar extends Component
         $this->loadFavorites();
     }
 
+    #[On('navbar-favorites-updated')]
     public function loadFavorites(): void
     {
         $user = Auth::user();
@@ -57,6 +59,22 @@ class Navbar extends Component
 
         $allModules = PlatformCore::getVisibleModules();
         $allowedModules = $this->getAllowedModules($user, $allModules);
+
+        // Angepinnte Module (pro User, Reihenfolge = Sortierung) haben Vorrang vor der Nutzungs-Heuristik
+        $pinned = collect($user->fresh()->navbar_favorites ?? [])
+            ->filter(fn ($key) => is_string($key) && isset($allowedModules[$key]))
+            ->unique()
+            ->take(5)
+            ->map(fn ($key) => $allowedModules[$key])
+            ->values()
+            ->toArray();
+
+        if (!empty($pinned)) {
+            $this->favorites = $pinned;
+            return;
+        }
+
+        $this->favorites = [];
 
         // Get top modules by usage for this user+team
         $topKeys = ModuleUsageCount::topModules($user->id, $team->id, 5);

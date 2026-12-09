@@ -14,6 +14,9 @@ class ModuleFlyout extends Component
     public $groupedModules = [];
     public $currentModule;
     public bool $isAdmin = false;
+    public array $pins = [];
+
+    public const MAX_PINS = 5;
 
     #[On('open-module-flyout')]
     public function openFlyout()
@@ -24,6 +27,7 @@ class ModuleFlyout extends Component
 
     public function mount()
     {
+        $this->pins = array_values(array_filter(Auth::user()?->navbar_favorites ?? [], 'is_string'));
         $this->loadModules();
         $this->loadCurrentModule();
     }
@@ -91,6 +95,54 @@ class ModuleFlyout extends Component
                 'modules' => $modules,
             ];
         })->toArray();
+    }
+
+    public function togglePin(string $key): void
+    {
+        $allowed = collect($this->modules)->pluck('key')->all();
+        if (!in_array($key, $allowed, true)) {
+            return;
+        }
+
+        if (in_array($key, $this->pins, true)) {
+            $pins = array_values(array_diff($this->pins, [$key]));
+        } elseif (count($this->pins) >= self::MAX_PINS) {
+            return;
+        } else {
+            $pins = [...$this->pins, $key];
+        }
+
+        $this->savePins($pins);
+    }
+
+    public function movePin(string $key, string $direction): void
+    {
+        $i = array_search($key, $this->pins, true);
+        if ($i === false) {
+            return;
+        }
+
+        $j = $direction === 'up' ? $i - 1 : $i + 1;
+        if ($j < 0 || $j >= count($this->pins)) {
+            return;
+        }
+
+        $pins = $this->pins;
+        [$pins[$i], $pins[$j]] = [$pins[$j], $pins[$i]];
+        $this->savePins($pins);
+    }
+
+    protected function savePins(array $pins): void
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return;
+        }
+
+        $pins = array_values($pins);
+        $user->forceFill(['navbar_favorites' => $pins ?: null])->save();
+        $this->pins = $pins;
+        $this->dispatch('navbar-favorites-updated');
     }
 
     public function loadCurrentModule()
