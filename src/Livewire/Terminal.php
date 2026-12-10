@@ -35,7 +35,23 @@ class Terminal extends Component
     public ?string $contextUrl = null;
     public array $contextMeta = [];
     public string $activeApp = 'feature-request';
-    public array $availableApps = ['activity' => false, 'files' => false, 'tags' => false, 'time' => false, 'okr' => false, 'extrafields' => false, 'comms' => false, 'feature-request' => true];
+    public array $availableApps = ['activity' => false, 'files' => false, 'tags' => false, 'time' => false, 'okr' => false, 'extrafields' => false, 'comms' => false, 'feature-request' => false];
+
+    public function mount(): void
+    {
+        $this->availableApps['feature-request'] = $this->devAvailable();
+
+        // Ohne Dev-Modul wäre der Standard-Reiter leer ("Dev-Modul ist nicht verfügbar")
+        if (! $this->availableApps['feature-request']) {
+            $this->activeApp = 'comms';
+        }
+    }
+
+    private function devAvailable(): bool
+    {
+        return class_exists(\Platform\Dev\Services\DevFeatureRequestService::class);
+    }
+
     // ── Comms App ────────────────────────────────────────────
     public bool $commsInitialized = false;
     public bool $commsShowNewMessage = false;  // overlay panel above timeline
@@ -75,7 +91,7 @@ class Terminal extends Component
 
         // Reset available apps when context changes
         if ($model !== $this->contextType || (int) $modelId !== $this->contextId) {
-            $this->availableApps = ['activity' => false, 'files' => false, 'tags' => false, 'time' => false, 'okr' => false, 'extrafields' => false, 'comms' => false, 'feature-request' => true];
+            $this->availableApps = ['activity' => false, 'files' => false, 'tags' => false, 'time' => false, 'okr' => false, 'extrafields' => false, 'comms' => false, 'feature-request' => $this->devAvailable()];
             $this->commsInitialized = false;
             $this->commsShowNewMessage = false;
             $this->commsShowSettings = false;
